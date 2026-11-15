@@ -1,10 +1,10 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
+import { EXERCISE_FILTERS, matchesExerciseMuscleFilter } from '../constants/exerciseFilters';
 import { addExerciseToActiveWorkout, archiveCustomExercise, createCustomExercise, getExerciseLibrarySummary, toggleExerciseFavorite } from '../services/workoutService';
-
-const FILTERS = ['All', 'Chest', 'Back', 'Shoulders', 'Legs', 'Arms', 'Core'];
 
 export function ExerciseLibraryScreen() {
   const [exercises, setExercises] = useState(null);
@@ -125,15 +125,18 @@ export function ExerciseLibraryScreen() {
               placeholderTextColor={colors.outline}
             />
             {query ? (
-              <Pressable onPress={() => setQuery('')}>
+              <Pressable style={styles.searchClear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search">
                 <MaterialIcons name="close" size={16} color={colors.onSurfaceVariant} />
               </Pressable>
             ) : null}
           </View>
-          <Pressable style={styles.customButton} onPress={() => setCustomOpen(true)}>
-            <MaterialIcons name="add" size={20} color={colors.primary} />
-            <Text style={styles.customText}>Custom</Text>
-          </Pressable>
+          <Button
+            variant="secondary"
+            title="Custom"
+            icon="add"
+            onPress={() => setCustomOpen(true)}
+            style={styles.customButton}
+          />
         </View>
         <View style={styles.syncStrip}>
           <View style={styles.inline}>
@@ -147,17 +150,28 @@ export function ExerciseLibraryScreen() {
         </View>
       </View>
 
-      <View style={styles.filterRow}>
-        {FILTERS.map((item) => {
+      <ScrollView
+        horizontal
+        style={styles.filterScroller}
+        contentContainerStyle={styles.filterRow}
+        showsHorizontalScrollIndicator={false}
+      >
+        {EXERCISE_FILTERS.map((item) => {
           const active = item === filter;
           return (
-            <Pressable key={item} style={[styles.filterPill, active && styles.filterPillActive]} onPress={() => setFilter(item)}>
+            <Pressable
+              key={item}
+              style={[styles.filterPill, active && styles.filterPillActive]}
+              onPress={() => setFilter(item)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
               {active ? <MaterialIcons name="check" size={16} color={colors.onPrimary} /> : null}
               <Text style={[styles.filterText, active && styles.filterTextActive]}>{item}</Text>
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
       {!groups.length ? (
         <View style={styles.stateCard}>
@@ -215,9 +229,12 @@ export function ExerciseLibraryScreen() {
                   <Text style={styles.cardTitle}>Custom Exercise</Text>
                   <Text style={styles.subtle}>Create it locally and add it to the active workout.</Text>
                 </View>
-                <Pressable style={styles.closeButton} onPress={() => setCustomOpen(false)}>
-                  <MaterialIcons name="close" size={20} color={colors.onSurfaceVariant} />
-                </Pressable>
+                <Button
+                  variant="icon"
+                  icon="close"
+                  onPress={() => setCustomOpen(false)}
+                  accessibilityLabel="Close custom exercise form"
+                />
               </View>
 
               <TextInput
@@ -244,10 +261,12 @@ export function ExerciseLibraryScreen() {
                 placeholderTextColor={colors.outline}
                 returnKeyType="done"
               />
-              <Pressable style={styles.createButton} onPress={handleCreateCustom}>
-                <MaterialIcons name="check" size={20} color={colors.onPrimary} />
-                <Text style={styles.createButtonText}>Create & Add</Text>
-              </Pressable>
+              <Button
+                title="Create and add"
+                icon="check"
+                onPress={handleCreateCustom}
+                style={styles.createButton}
+              />
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
@@ -261,9 +280,14 @@ function ExerciseCard({ exercise, onAdd, onArchive, onToggleFavorite }) {
   const isFavorite = Boolean(exercise.favorite_at);
   return (
     <View style={styles.exerciseCard}>
-      <Pressable style={styles.favorite} onPress={() => onToggleFavorite(exercise)}>
-        <MaterialIcons name={isFavorite ? 'star' : 'star-border'} size={20} color={isFavorite || hasRecord ? colors.secondary : colors.onSurfaceVariant} />
-      </Pressable>
+      <Button
+        variant="icon"
+        icon={isFavorite ? 'star' : 'star-border'}
+        iconColor={isFavorite || hasRecord ? colors.secondary : colors.onSurfaceVariant}
+        onPress={() => onToggleFavorite(exercise)}
+        accessibilityLabel={isFavorite ? `Remove ${exercise.name} from favorites` : `Favorite ${exercise.name}`}
+        style={styles.favorite}
+      />
       <View style={styles.flex}>
         <View style={styles.inline}>
           <Text style={styles.exerciseTitle} numberOfLines={1}>{exercise.name}</Text>
@@ -278,13 +302,23 @@ function ExerciseCard({ exercise, onAdd, onArchive, onToggleFavorite }) {
           <Text style={styles.recordValue}>{formatWeight(exercise.best_weight_kg)} kg</Text>
         </View>
       </View>
-      <Pressable style={[styles.addButton, hasRecord && styles.addButtonPrimary]} onPress={() => onAdd(exercise)}>
-        <MaterialIcons name="add" size={22} color={hasRecord ? colors.onPrimary : colors.onSurfaceVariant} />
-      </Pressable>
+      <Button
+        variant="icon"
+        icon="add"
+        iconColor={colors.primary}
+        onPress={() => onAdd(exercise)}
+        accessibilityLabel={`Add ${exercise.name} to active workout`}
+        style={styles.addButton}
+      />
       {exercise.is_custom ? (
-        <Pressable style={styles.archiveButton} onPress={() => onArchive(exercise)}>
-          <MaterialIcons name="archive" size={18} color={colors.error} />
-        </Pressable>
+        <Button
+          variant="icon"
+          icon="archive"
+          iconColor={colors.error}
+          onPress={() => onArchive(exercise)}
+          accessibilityLabel={`Archive ${exercise.name}`}
+          style={styles.archiveButton}
+        />
       ) : null}
     </View>
   );
@@ -294,7 +328,7 @@ function groupExercises(exercises, query, filter) {
   const lowered = query.trim().toLowerCase();
   const filtered = exercises.filter((exercise) => {
     const muscle = exercise.muscle_group || 'Other';
-    const matchesFilter = filter === 'All' || muscle.toLowerCase().includes(filter.toLowerCase());
+    const matchesFilter = matchesExerciseMuscleFilter(muscle, filter);
     const matchesQuery = !lowered || `${exercise.name} ${muscle} ${exercise.equipment || ''}`.toLowerCase().includes(lowered);
     return matchesFilter && matchesQuery;
   });
@@ -319,16 +353,17 @@ const styles = StyleSheet.create({
   controlCluster: { gap: spacing.sm },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   searchBox: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer },
-  searchInput: { ...typography.body, color: colors.onSurface, flex: 1 },
-  customButton: { height: 48, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceHigh, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  customText: { ...typography.label, color: colors.primary },
+  searchInput: { ...typography.body, color: colors.onSurface, flex: 1, minHeight: 44 },
+  searchClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  customButton: { minHeight: 44, paddingHorizontal: spacing.md },
   syncStrip: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 7, borderRadius: radius.lg, backgroundColor: colors.surfaceLowest },
   inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   liveDot: { width: 6, height: 6, borderRadius: 6, backgroundColor: colors.primary },
   subtle: { ...typography.caption, color: colors.onSurfaceVariant },
   strong: { color: colors.onSurface },
-  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  filterPill: { minHeight: 36, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  filterScroller: { flexGrow: 0 },
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  filterPill: { minHeight: 44, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   filterPillActive: { backgroundColor: colors.primary },
   filterText: { ...typography.label, color: colors.onSurfaceVariant },
   filterTextActive: { color: colors.onPrimary },
@@ -339,16 +374,15 @@ const styles = StyleSheet.create({
   groupTitle: { ...typography.title, color: colors.onSurface, textTransform: 'uppercase' },
   countBadge: { ...typography.label, color: colors.onSurfaceVariant, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.surfaceContainer },
   groupCards: { gap: spacing.sm },
-  exerciseCard: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer },
-  favorite: { width: 36, height: 36, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceHigh },
+  exerciseCard: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
+  favorite: { width: 44, height: 44 },
   flex: { flex: 1 },
   exerciseTitle: { ...typography.title, color: colors.onSurface, flexShrink: 1 },
-  prBadge: { ...typography.label, color: colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(158, 233, 57, 0.12)' },
+  prBadge: { ...typography.label, color: colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(181, 239, 104, 0.12)' },
   recordLabel: { ...typography.label, color: colors.outline, textTransform: 'uppercase', marginTop: spacing.sm },
   recordValue: { ...typography.metricSmall, color: colors.primary, marginTop: spacing.sm },
-  addButton: { width: 44, height: 44, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceVariant },
-  addButtonPrimary: { backgroundColor: colors.primaryContainer },
-  archiveButton: { width: 36, height: 44, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255, 180, 171, 0.08)' },
+  addButton: { width: 44, height: 44 },
+  archiveButton: { width: 44, height: 44, backgroundColor: 'rgba(255, 180, 171, 0.08)' },
   cardTitle: { ...typography.title, color: colors.onSurface },
   stateCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer },
   toast: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceBright },
@@ -359,8 +393,6 @@ const styles = StyleSheet.create({
   modalScroll: { flexGrow: 1, justifyContent: 'flex-end' },
   modalSheet: { maxHeight: '85%', padding: spacing.lg, gap: spacing.md, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
   modalHeading: { flex: 1, gap: spacing.xs },
-  closeButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.lg, backgroundColor: colors.surfaceHigh },
   field: { minHeight: 48, borderRadius: radius.lg, paddingHorizontal: spacing.md, backgroundColor: colors.surfaceLow, color: colors.onSurface, ...typography.body },
-  createButton: { height: 48, borderRadius: radius.lg, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
-  createButtonText: { ...typography.title, color: colors.onPrimary },
+  createButton: { width: '100%' },
 });

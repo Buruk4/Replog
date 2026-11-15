@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { getHomeSummary } from '../services/workoutService';
 
@@ -64,21 +65,22 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
           </View>
           <Text style={styles.cardTitle}>Strength Session</Text>
           <Text style={styles.cardSubtle}>Unfinished workout saved locally</Text>
-          <View style={styles.actionGrid}>
-            <Pressable style={styles.primaryButton} onPress={onStartWorkout}>
-              <MaterialIcons name="play-arrow" size={22} color={colors.onPrimary} />
-              <Text style={styles.primaryButtonText}>Resume</Text>
-            </Pressable>
-          </View>
+          <Button
+            title="Resume workout"
+            icon="play-arrow"
+            onPress={onStartWorkout}
+            style={styles.fullButton}
+          />
         </View>
       ) : null}
 
-      <Pressable style={styles.startButton} onPress={onStartWorkout}>
-        <View style={styles.startIcon}>
-          <MaterialIcons name="add" size={18} color={colors.onPrimary} />
-        </View>
-        <Text style={styles.startButtonText}>Start Blank Workout</Text>
-      </Pressable>
+      <Button
+        variant={activeSession ? 'secondary' : 'primary'}
+        title="Start blank workout"
+        icon="add"
+        onPress={onStartWorkout}
+        style={styles.fullButton}
+      />
 
       <View style={styles.card}>
         <View style={styles.rowBetween}>
@@ -120,9 +122,13 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
             <MaterialIcons name="history" size={18} color={colors.onSurfaceVariant} />
             <Text style={styles.kicker}>{lastSession.relativeLabel}</Text>
           </View>
-          <Pressable onPress={onOpenHistory} accessibilityRole="button">
-            <Text style={styles.linkText}>View Log</Text>
-          </Pressable>
+          <Button
+            variant="ghost"
+            title="View log"
+            onPress={onOpenHistory}
+            style={styles.historyButton}
+            textStyle={styles.linkText}
+          />
         </View>
         <View style={styles.rowBetween}>
           <Text style={styles.cardTitle}>{lastSession.title}</Text>
@@ -254,11 +260,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     gap: spacing.sm,
   },
-  resumeHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-  },
+  resumeHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
   activeLabel: {
     ...typography.label,
     color: colors.primary,
@@ -280,46 +282,7 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.onSurfaceVariant,
   },
-  actionGrid: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  primaryButton: {
-    flex: 1,
-    height: 48,
-    borderRadius: radius.lg,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: spacing.xs,
-  },
-  primaryButtonText: {
-    ...typography.title,
-    color: colors.onPrimary,
-  },
-  startButton: {
-    height: 48,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceHigh,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexDirection: 'row',
-    gap: spacing.sm,
-  },
-  startIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.sm,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  startButtonText: {
-    ...typography.title,
-    color: colors.onSurface,
-  },
+  fullButton: { width: '100%' },
   bodyStrong: {
     ...typography.bodyStrong,
     color: colors.onSurface,
@@ -412,6 +375,7 @@ const styles = StyleSheet.create({
     ...typography.label,
     color: colors.primary,
   },
+  historyButton: { minHeight: 44, paddingHorizontal: spacing.xs },
   statsGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',

@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Button } from './Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 
 const tabs = [
@@ -32,14 +33,14 @@ export function AppShell({ activeTab, onChangeTab, onOpenSettings, children }) {
             <Text style={styles.divider}>/</Text>
             <Text style={styles.section}>{labels[activeTab] || 'Home'}</Text>
           </View>
-          <Pressable
-            style={styles.iconButton}
+          <Button
+            variant="icon"
+            icon="settings"
+            iconSize={20}
             onPress={onOpenSettings}
-            accessibilityRole="button"
             accessibilityLabel="Settings"
-          >
-            <MaterialIcons name="settings" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
+            style={styles.iconButton}
+          />
         </View>
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>

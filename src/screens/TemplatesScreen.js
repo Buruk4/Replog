@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { deleteWorkoutTemplate, listWorkoutTemplates, startWorkoutFromTemplate } from '../services/workoutService';
 
@@ -105,13 +106,21 @@ export function TemplatesScreen({ onStartWorkout }) {
             </View>
 
             <View style={styles.actions}>
-              <Pressable style={styles.primaryButton} onPress={() => handleStart(template)}>
-                <MaterialIcons name="play-arrow" size={18} color={colors.onPrimary} />
-                <Text style={styles.primaryButtonText}>Start</Text>
-              </Pressable>
-              <Pressable style={styles.deleteButton} onPress={() => handleDelete(template)}>
-                <MaterialIcons name="delete-outline" size={18} color={colors.error} />
-              </Pressable>
+              <Button
+                variant="secondary"
+                title="Start"
+                icon="play-arrow"
+                onPress={() => handleStart(template)}
+                style={styles.startButton}
+              />
+              <Button
+                variant="icon"
+                icon="delete-outline"
+                iconColor={colors.error}
+                onPress={() => handleDelete(template)}
+                accessibilityLabel={`Delete ${template.name}`}
+                style={styles.deleteButton}
+              />
             </View>
           </View>
         ))
@@ -142,9 +151,8 @@ const styles = StyleSheet.create({
   exerciseRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
   exerciseName: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
   actions: { flexDirection: 'row', gap: spacing.sm },
-  primaryButton: { flex: 1, height: 44, borderRadius: radius.lg, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
-  primaryButtonText: { ...typography.title, color: colors.onPrimary },
-  deleteButton: { width: 44, height: 44, borderRadius: radius.lg, backgroundColor: 'rgba(255, 180, 171, 0.08)', alignItems: 'center', justifyContent: 'center' },
+  startButton: { flex: 1 },
+  deleteButton: { backgroundColor: 'rgba(255, 180, 171, 0.08)' },
   toast: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceBright },
   toastText: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
   errorText: { ...typography.caption, color: colors.error, textAlign: 'center' },

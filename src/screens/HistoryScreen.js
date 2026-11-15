@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { createTemplateFromWorkout, deleteCompletedWorkout, getHistorySummary, repeatWorkoutFromSession } from '../services/workoutService';
@@ -83,7 +84,12 @@ export function HistoryScreen() {
     <View style={styles.stack}>
       <View style={styles.monthBlock}>
         <View style={styles.rowBetween}>
-          <Pressable style={styles.inline} onPress={() => setCalendarOpen(true)}>
+          <Pressable
+            style={[styles.inline, styles.monthTrigger]}
+            onPress={() => setCalendarOpen(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Choose month, ${model.monthLabel}`}
+          >
             <MaterialIcons name="calendar-month" size={20} color={colors.primary} />
             <Text style={styles.monthTitle}>{model.monthLabel}</Text>
             <MaterialIcons name="expand-more" size={18} color={colors.outline} />
@@ -123,7 +129,7 @@ export function HistoryScreen() {
           placeholder="Search workouts, exercises..."
           placeholderTextColor={colors.outline}
         />
-        <Pressable onPress={() => setQuery('')}>
+        <Pressable style={styles.searchClear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search">
           <MaterialIcons name={query ? 'close' : 'tune'} size={18} color={colors.onSurfaceVariant} />
         </Pressable>
       </View>
@@ -176,19 +182,24 @@ export function HistoryScreen() {
           <View style={styles.modalSheet}>
             <Text style={styles.cardTitle}>Choose Month</Text>
             <View style={styles.calendarControls}>
-              <Pressable style={styles.monthButton} onPress={() => setMonthOffset(monthOffset - 1)}>
-                <MaterialIcons name="chevron-left" size={24} color={colors.primary} />
-                <Text style={styles.repeatText}>Previous</Text>
-              </Pressable>
+              <Button
+                variant="ghost"
+                title="Previous"
+                icon="chevron-left"
+                onPress={() => setMonthOffset(monthOffset - 1)}
+                style={styles.monthButton}
+              />
               <Text style={styles.monthTitle}>{model.monthLabel}</Text>
-              <Pressable style={styles.monthButton} onPress={() => setMonthOffset(Math.min(0, monthOffset + 1))}>
-                <Text style={styles.repeatText}>Next</Text>
-                <MaterialIcons name="chevron-right" size={24} color={colors.primary} />
-              </Pressable>
+              <Button
+                variant="ghost"
+                title="Next"
+                icon="chevron-right"
+                iconPosition="end"
+                onPress={() => setMonthOffset(Math.min(0, monthOffset + 1))}
+                style={styles.monthButton}
+              />
             </View>
-            <Pressable style={styles.doneButton} onPress={() => setCalendarOpen(false)}>
-              <Text style={styles.doneText}>Done</Text>
-            </Pressable>
+            <Button title="Done" onPress={() => setCalendarOpen(false)} style={styles.doneButton} />
           </View>
         </View>
       </Modal>
@@ -242,14 +253,21 @@ function SessionCard({ session, expanded, onToggleExpanded, onRepeat, onDelete, 
       </View>
 
       <View style={[styles.rowBetween, styles.sessionActions]}>
-        <Pressable style={styles.inline} onPress={onToggleExpanded}>
-          <Text style={styles.subtle}>View {session.set_count || 0} Sets</Text>
-          <MaterialIcons name={expanded ? 'expand-less' : 'chevron-right'} size={16} color={colors.onSurfaceVariant} />
-        </Pressable>
-        <Pressable style={styles.repeatButton} onPress={onRepeat}>
-          <MaterialIcons name="replay" size={16} color={colors.primary} />
-          <Text style={styles.repeatText} numberOfLines={1}>Repeat Workout</Text>
-        </Pressable>
+        <Button
+          variant="ghost"
+          title={`View ${session.set_count || 0} sets`}
+          icon={expanded ? 'expand-less' : 'chevron-right'}
+          iconPosition="end"
+          onPress={onToggleExpanded}
+          style={styles.detailsAction}
+        />
+        <Button
+          variant="secondary"
+          title="Repeat"
+          icon="replay"
+          onPress={onRepeat}
+          style={styles.repeatButton}
+        />
       </View>
       {expanded ? (
         <View style={styles.detailBox}>
@@ -341,6 +359,7 @@ function formatWeight(weight) {
 const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
   monthBlock: { gap: spacing.xs },
+  monthTrigger: { minHeight: 44 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, flexWrap: 'wrap' },
   inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   inlineShrink: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
@@ -356,7 +375,7 @@ const styles = StyleSheet.create({
   densityBarActive: { backgroundColor: colors.primary },
   searchBox: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLow },
   searchInput: { ...typography.body, color: colors.onSurface, flex: 1, minHeight: 44 },
-  sessionCard: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLow, gap: spacing.md },
+  sessionCard: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLow, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
   cardTitle: { ...typography.title, color: colors.onSurface },
   metricSmall: { ...typography.metricSmall, color: colors.onSurface },
   localBadge: { ...typography.label, color: colors.onPrimary, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.lg, backgroundColor: colors.primaryContainer },
@@ -380,9 +399,10 @@ const styles = StyleSheet.create({
   dotActive: { backgroundColor: colors.primary },
   exerciseName: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
   exerciseNameMuted: { color: colors.onSurfaceVariant },
-  repeatButton: { minHeight: 40, maxWidth: '100%', paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceHigh, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexShrink: 1 },
+  repeatButton: { minHeight: 44, paddingHorizontal: spacing.md },
+  detailsAction: { minHeight: 44, paddingHorizontal: spacing.xs },
   sessionActions: { alignItems: 'center' },
-  repeatText: { ...typography.label, color: colors.onSurface },
+  searchClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   cardHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginLeft: 'auto' },
   offlineStamp: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLowest },
   detailBox: { gap: spacing.sm, padding: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer },
@@ -392,8 +412,7 @@ const styles = StyleSheet.create({
   modalOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.62)' },
   modalSheet: { width: '100%', maxWidth: 420, padding: spacing.lg, gap: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
   calendarControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  monthButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.surfaceHigh },
-  doneButton: { height: 48, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
-  doneText: { ...typography.title, color: colors.onPrimary },
+  monthButton: { minHeight: 44, paddingHorizontal: spacing.xs },
+  doneButton: { width: '100%' },
   stateCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
 });

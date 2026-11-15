@@ -1133,6 +1133,12 @@ function getProgressRangeStart(range) {
     return null;
   }
 
+  const daysByRange = { '7D': 7, '30D': 30, '90D': 90 };
+  if (daysByRange[range]) {
+    date.setDate(date.getDate() - daysByRange[range]);
+    return date.toISOString();
+  }
+
   const dayOfMonth = date.getDate();
   date.setDate(1);
   if (range === '1M') {

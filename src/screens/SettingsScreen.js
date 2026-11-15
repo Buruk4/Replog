@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { setDefaultRestSeconds, setWeightUnitPreference } from '../db/database';
 import { exportBackupFile } from '../services/backupService';
@@ -12,6 +13,8 @@ export function SettingsScreen() {
   const [unit, setUnit] = useState('kg');
   const [restSeconds, setRestSeconds] = useState('90');
   const [status, setStatus] = useState('');
+  const [statusIsError, setStatusIsError] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -34,6 +37,7 @@ export function SettingsScreen() {
       const saved = await setWeightUnitPreference(nextUnit);
       setUnit(saved);
       setStatus('');
+      setStatusIsError(false);
     } catch (error) {
       setStatus(error.message);
     }
@@ -44,6 +48,7 @@ export function SettingsScreen() {
       const saved = await setDefaultRestSeconds(restSeconds);
       setRestSeconds(String(saved));
       setStatus('Default rest interval saved');
+      setStatusIsError(false);
       setTimeout(() => setStatus(''), 2000);
     } catch (error) {
       setStatus(error.message);
@@ -51,12 +56,20 @@ export function SettingsScreen() {
   }
 
   async function handleExportBackup() {
+    setExporting(true);
+    setStatus('');
+    setStatusIsError(false);
     try {
       const result = await exportBackupFile();
       setStatus(`Backup exported: ${result.filename}`);
-      Alert.alert('Backup exported', `Saved ${result.filename}. If the share sheet opened, choose a destination outside this device for safer backup.`);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Backup exported', `Choose a destination for ${result.filename} in the share sheet.`);
+      }
     } catch (error) {
-      setStatus(error.message);
+      setStatus(error?.message || 'Backup export failed.');
+      setStatusIsError(true);
+    } finally {
+      setExporting(false);
     }
   }
 
@@ -159,11 +172,14 @@ export function SettingsScreen() {
         <SettingRow label="Finished Workouts" value={String(summary.counts.finished_workouts || 0)} />
         <SettingRow label="Active Workouts" value={String(summary.counts.active_workouts || 0)} />
         <SettingRow label="Completed Sets" value={String(summary.counts.completed_sets || 0)} />
-        <Pressable style={styles.exportButton} onPress={handleExportBackup}>
-          <MaterialIcons name="ios-share" size={18} color={colors.onPrimary} />
-          <Text style={styles.exportButtonText}>Export JSON Backup</Text>
-        </Pressable>
-        {status ? <Text style={styles.statusText}>{status}</Text> : null}
+        <Button
+          title={exporting ? 'Preparing backup...' : 'Export JSON backup'}
+          icon="ios-share"
+          onPress={handleExportBackup}
+          disabled={exporting}
+          style={styles.exportButton}
+        />
+        {status ? <Text style={statusIsError ? styles.errorText : styles.statusText}>{status}</Text> : null}
       </View>
 
       <SectionTitle icon="info" title="About RepLog" />
@@ -264,7 +280,7 @@ const styles = StyleSheet.create({
   },
   segmentButton: {
     flex: 1,
-    minHeight: 42,
+    minHeight: 44,
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -292,8 +308,7 @@ const styles = StyleSheet.create({
   settingValue: { ...typography.label, color: colors.onSurface },
   restControl: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   restInput: { width: 72, minHeight: 36, borderRadius: radius.md, paddingHorizontal: spacing.sm, backgroundColor: colors.surfaceLow, color: colors.onSurface, textAlign: 'center', ...typography.label },
-  exportButton: { minHeight: 46, borderRadius: radius.lg, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
-  exportButtonText: { ...typography.title, color: colors.onPrimary },
+  exportButton: { width: '100%' },
   statusText: { ...typography.caption, color: colors.primary },
   errorText: { ...typography.caption, color: colors.error, textAlign: 'center' },
   toggle: {

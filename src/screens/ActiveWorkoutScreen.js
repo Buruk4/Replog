@@ -1,7 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
+import { EXERCISE_FILTERS, matchesExerciseMuscleFilter } from '../constants/exerciseFilters';
 import { OverflowMenu } from '../components/OverflowMenu';
 import {
   addExerciseToWorkout,
@@ -22,8 +24,6 @@ import {
   updateSetValues,
 } from '../services/workoutService';
 import { getDefaultRestSeconds } from '../db/database';
-
-const EXERCISE_PICKER_FILTERS = ['All', 'Chest', 'Back', 'Shoulders', 'Legs', 'Arms', 'Core'];
 
 export function ActiveWorkoutScreen({ onBack }) {
   const { width } = useWindowDimensions();
@@ -365,10 +365,7 @@ export function ActiveWorkoutScreen({ onBack }) {
             <Text style={styles.cardTitle}>Strength Session</Text>
           </View>
           <View style={styles.inline}>
-            <Pressable style={styles.finishButton} onPress={handleFinishWorkout}>
-              <MaterialIcons name="check-circle" size={18} color={colors.onPrimary} />
-              <Text style={styles.finishText}>Finish</Text>
-            </Pressable>
+            <Button title="Finish" icon="check-circle" onPress={handleFinishWorkout} />
             <OverflowMenu
               accessibilityLabel="Active workout options"
               options={[
@@ -390,9 +387,12 @@ export function ActiveWorkoutScreen({ onBack }) {
             <MaterialIcons name="fitness-center" size={16} color={colors.onSurfaceVariant} />
             <Text style={styles.metricLabel}>{totalVolume}</Text>
           </View>
-          <Pressable style={styles.iconButton} onPress={onBack} accessibilityRole="button" accessibilityLabel="Back to home">
-            <MaterialIcons name="expand-more" size={18} color={colors.onSurfaceVariant} />
-          </Pressable>
+          <Button
+            variant="icon"
+            icon="expand-more"
+            onPress={onBack}
+            accessibilityLabel="Back to home"
+          />
         </View>
       </View>
 
@@ -417,15 +417,14 @@ export function ActiveWorkoutScreen({ onBack }) {
           </View>
         </View>
         <View style={styles.inline}>
-          <Pressable style={styles.smallButton} onPress={restPaused ? resumeRestTimer : restTargetAt ? pauseRestTimer : startRestTimer}>
-            <Text style={styles.smallButtonText}>{restPaused ? 'Resume' : restTargetAt ? 'Pause' : 'Start'}</Text>
-          </Pressable>
-          <Pressable style={styles.smallButton} onPress={resetRestTimer}>
-            <Text style={styles.smallButtonText}>Reset</Text>
-          </Pressable>
-          <Pressable style={styles.smallButtonMuted} onPress={skipRestTimer}>
-            <Text style={styles.smallButtonMutedText}>Skip</Text>
-          </Pressable>
+          <Button
+            variant="ghost"
+            title={restPaused ? 'Resume' : restTargetAt ? 'Pause' : 'Start'}
+            onPress={restPaused ? resumeRestTimer : restTargetAt ? pauseRestTimer : startRestTimer}
+            style={styles.restAction}
+          />
+          <Button variant="ghost" title="Reset" onPress={resetRestTimer} style={styles.restAction} />
+          <Button variant="ghost" title="Skip" onPress={skipRestTimer} style={styles.restAction} />
         </View>
       </View>
 
@@ -454,10 +453,7 @@ export function ActiveWorkoutScreen({ onBack }) {
         </View>
       )}
 
-      <Pressable style={styles.addExerciseButton} onPress={handleAddExercise}>
-        <MaterialIcons name="add-circle" size={20} color={colors.primary} />
-        <Text style={styles.addExerciseText}>Add Exercise</Text>
-      </Pressable>
+      <Button variant="secondary" title="Add exercise" icon="add" onPress={handleAddExercise} />
 
       <ExercisePicker
         visible={exercisePickerOpen}
@@ -494,7 +490,7 @@ function ExercisePicker({
   onToggleFavorite,
 }) {
   const filteredExercises = exercises.filter((exercise) => {
-    const matchesFilter = filter === 'All' || (exercise.muscle_group || '').toLowerCase().includes(filter.toLowerCase());
+    const matchesFilter = matchesExerciseMuscleFilter(exercise.muscle_group, filter);
     const lowered = query.trim().toLowerCase();
     const matchesQuery = !lowered || `${exercise.name} ${exercise.muscle_group || ''} ${exercise.equipment || ''}`.toLowerCase().includes(lowered);
     return matchesFilter && matchesQuery;
@@ -509,9 +505,12 @@ function ExercisePicker({
               <Text style={styles.modalTitle}>Choose Exercise</Text>
               <Text style={styles.modalSubtle}>Add one movement to this workout.</Text>
             </View>
-            <Pressable style={styles.iconButton} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close exercise picker">
-              <MaterialIcons name="close" size={20} color={colors.onSurfaceVariant} />
-            </Pressable>
+            <Button
+              variant="icon"
+              icon="close"
+              onPress={onClose}
+              accessibilityLabel="Close exercise picker"
+            />
           </View>
 
           <View style={styles.searchBox}>
@@ -530,20 +529,29 @@ function ExercisePicker({
             ) : null}
           </View>
 
-          <View style={styles.filterRow}>
-            {EXERCISE_PICKER_FILTERS.map((item) => {
+          <ScrollView
+            horizontal
+            style={styles.filterScroller}
+            contentContainerStyle={styles.filterRow}
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {EXERCISE_FILTERS.map((item) => {
               const active = item === filter;
               return (
                 <Pressable
                   key={item}
                   style={[styles.filterPill, active && styles.filterPillActive]}
                   onPress={() => onFilterChange(item)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                 >
+                  {active ? <MaterialIcons name="check" size={14} color={colors.onPrimary} /> : null}
                   <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>{item}</Text>
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
 
           {filteredExercises.length ? (
             <ScrollView style={styles.exerciseList} showsVerticalScrollIndicator={false}>
@@ -669,10 +677,13 @@ function ExerciseCard({ exercise, compact, onAddSet, onSaveSet, onToggleSet, onD
       ))}
 
       <View style={styles.cardActions}>
-        <Pressable style={styles.addSetButton} onPress={() => onAddSet(exercise.id)}>
-          <MaterialIcons name="add" size={18} color={colors.primary} />
-          <Text style={styles.addSetText}>Add Set</Text>
-        </Pressable>
+        <Button
+          variant="secondary"
+          title="Add set"
+          icon="add"
+          onPress={() => onAddSet(exercise.id)}
+          style={styles.addSetButton}
+        />
         <Text style={styles.persistedText}>Workout exercise #{exercise.id}</Text>
       </View>
     </View>
@@ -838,16 +849,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceHigh,
   },
   cardTitle: { ...typography.title, color: colors.onSurface, marginTop: 4 },
-  finishButton: {
-    height: 44,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    backgroundColor: colors.primary,
-  },
-  finishText: { ...typography.title, fontSize: 15, color: colors.onPrimary },
   statStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -860,14 +861,6 @@ const styles = StyleSheet.create({
   },
   timerText: { ...typography.metricSmall, color: colors.onSurface },
   metricLabel: { ...typography.label, color: colors.onSurface },
-  iconButton: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceHigh,
-  },
   inlineError: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -925,24 +918,7 @@ const styles = StyleSheet.create({
   },
   restLabel: { ...typography.label, color: colors.secondary, textTransform: 'uppercase' },
   restTime: { ...typography.metric, color: colors.secondary },
-  smallButton: {
-    minHeight: 40,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceVariant,
-  },
-  smallButtonText: { ...typography.label, color: colors.onSurface },
-  smallButtonMuted: {
-    minHeight: 40,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceContainer,
-  },
-  smallButtonMutedText: { ...typography.label, color: colors.onSurfaceVariant },
+  restAction: { minHeight: 44, paddingHorizontal: spacing.sm },
   emptyCard: {
     alignItems: 'center',
     gap: spacing.sm,
@@ -988,7 +964,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.sm,
     borderRadius: radius.lg,
-    backgroundColor: 'rgba(158, 233, 57, 0.1)',
+    backgroundColor: 'rgba(181, 239, 104, 0.1)',
   },
   targetText: { ...typography.caption, color: colors.onSurface, flex: 1 },
   targetStrong: { color: colors.primary, fontWeight: '700' },
@@ -1003,7 +979,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surfaceLow,
   },
-  setRowDone: { backgroundColor: 'rgba(158, 233, 57, 0.1)' },
+  setRowDone: { backgroundColor: 'rgba(181, 239, 104, 0.1)' },
   setColumn: { width: 30 },
   prevColumn: { flex: 1, minWidth: 36 },
   prevColumnCompact: { flex: 1, minWidth: 24 },
@@ -1011,7 +987,7 @@ const styles = StyleSheet.create({
   inputColumnCompact: { width: 54 },
   repsColumn: { width: 52 },
   repsColumnCompact: { width: 44 },
-  checkColumn: { width: 80, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  checkColumn: { width: 92, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
   setNumber: {
     width: 28,
     height: 28,
@@ -1020,7 +996,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.surfaceVariant,
   },
-  setNumberDone: { backgroundColor: 'rgba(158, 233, 57, 0.18)' },
+  setNumberDone: { backgroundColor: 'rgba(181, 239, 104, 0.18)' },
   setNumberText: { ...typography.label, color: colors.onSurface },
   setNumberTextDone: { color: colors.primary },
   previousText: { ...typography.label, color: colors.onSurfaceVariant },
@@ -1040,8 +1016,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.surfaceHigh,
   },
-  checkButtonCompact: { width: 40, height: 40 },
-  setOverflowTrigger: { width: 32, height: 40, backgroundColor: 'transparent' },
+  checkButtonCompact: { width: 44, height: 44 },
+  setOverflowTrigger: { width: 44, height: 44, backgroundColor: 'transparent' },
   checkButtonDone: { backgroundColor: colors.primary },
   emptyCheck: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.surfaceVariant },
   cardActions: {
@@ -1050,27 +1026,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 2,
   },
-  addSetButton: {
-    height: 40,
-    paddingHorizontal: spacing.sm,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceHigh,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  addSetText: { ...typography.title, fontSize: 13, color: colors.onSurface },
+  addSetButton: { minHeight: 44, paddingHorizontal: spacing.md },
   persistedText: { ...typography.caption, color: colors.onSurfaceVariant },
-  addExerciseButton: {
-    height: 48,
-    borderRadius: radius.xl,
-    backgroundColor: colors.surfaceHigh,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  addExerciseText: { ...typography.title, color: colors.onSurface },
   modalOverlay: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -1088,6 +1045,31 @@ const styles = StyleSheet.create({
   },
   modalTitle: { ...typography.headline, color: colors.onSurface },
   modalSubtle: { ...typography.caption, color: colors.onSurfaceVariant },
+  searchBox: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+  },
+  searchInput: { ...typography.body, color: colors.onSurface, flex: 1, minHeight: 44 },
+  filterScroller: { flexGrow: 0 },
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  filterPill: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+  },
+  filterPillActive: { backgroundColor: colors.primary },
+  filterPillText: { ...typography.label, color: colors.onSurfaceVariant },
+  filterPillTextActive: { color: colors.onPrimary },
   exerciseList: { maxHeight: 420 },
   exerciseOption: {
     minHeight: 60,

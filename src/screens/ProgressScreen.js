@@ -1,22 +1,25 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { addExerciseToActiveWorkout, completeTrainingGoal, createTrainingGoal, getGoalSummary, getProgressSummary } from '../services/workoutService';
 
-const PROGRESS_RANGES = ['1M', '3M', '6M', '1Y', 'ALL'];
+const PROGRESS_RANGES = ['7D', '30D', '90D'];
 
 export function ProgressScreen({ onStartWorkout }) {
   const [summary, setSummary] = useState(null);
   const [summaryError, setSummaryError] = useState(null);
   const [goals, setGoals] = useState([]);
-  const [selectedRange, setSelectedRange] = useState('3M');
+  const [selectedRange, setSelectedRange] = useState('30D');
   const [viewMode, setViewMode] = useState('overview');
+  const [selectedChartIndex, setSelectedChartIndex] = useState(null);
   const [selectedExerciseId, setSelectedExerciseId] = useState(null);
   const [exercisePickerOpen, setExercisePickerOpen] = useState(false);
   const [weeklyGoal, setWeeklyGoal] = useState('4');
   const [goalError, setGoalError] = useState('');
   const [actionError, setActionError] = useState('');
+  const chartAnimation = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let mounted = true;
@@ -98,8 +101,24 @@ export function ProgressScreen({ onStartWorkout }) {
   const chartRows = viewMode === 'overview' ? summary?.recentVolume || [] : summary?.exerciseHistory || [];
   const maxChartValue = Math.max(
     ...chartRows.map((row) => Number(viewMode === 'overview' ? row.volume_kg : row.best_weight_kg) || 0),
-    1,
+    0,
   );
+  const selectedChartRow = selectedChartIndex === null ? null : chartRows[selectedChartIndex];
+
+  useEffect(() => {
+    chartAnimation.setValue(0);
+    const animation = Animated.timing(chartAnimation, {
+      toValue: 1,
+      duration: 460,
+      useNativeDriver: false,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [chartAnimation, chartRows]);
+
+  useEffect(() => {
+    setSelectedChartIndex(null);
+  }, [selectedRange, selectedExerciseId, viewMode]);
 
   if (!summary) {
     return (
@@ -148,16 +167,15 @@ export function ProgressScreen({ onStartWorkout }) {
             </View>
             <Text style={styles.heroTitle}>{featured?.name || 'Finish a Workout'}</Text>
           </View>
-          <Pressable
-            style={styles.iconButton}
+          <Button
+            variant="icon"
+            icon="tune"
             onPress={() => setExercisePickerOpen(true)}
             disabled={!summary.exerciseProgress.length}
-            accessibilityRole="button"
             accessibilityLabel="Choose exercise to analyze"
-            accessibilityState={{ disabled: !summary.exerciseProgress.length }}
-          >
-            <MaterialIcons name="tune" size={20} color={colors.onSurfaceVariant} />
-          </Pressable>
+            iconSize={20}
+            style={styles.iconButton}
+          />
         </View>
         <View style={styles.horizonRow}>
           {PROGRESS_RANGES.map((item) => (
@@ -203,18 +221,64 @@ export function ProgressScreen({ onStartWorkout }) {
           </View>
           <Text style={styles.primaryBadge}>{chartRows.length} pts</Text>
         </View>
+        {selectedChartRow ? (
+          <View style={styles.chartTooltip} accessibilityLiveRegion="polite">
+            <Text style={styles.tooltipDate}>{selectedChartRow.label}</Text>
+            <Text style={styles.tooltipValue}>
+              {formatChartValue(viewMode === 'overview' ? selectedChartRow.volume_kg : selectedChartRow.best_weight_kg)} kg
+            </Text>
+          </View>
+        ) : null}
         {chartRows.length ? (
-          <View style={styles.chartArea}>
-            {chartRows.map((row) => {
-              const value = Number(viewMode === 'overview' ? row.volume_kg : row.best_weight_kg) || 0;
-              return (
-                <View key={row.workout_id || row.finished_at} style={styles.barWrap}>
-                  <Text style={styles.chartValue}>{formatWeight(value)} kg</Text>
-                  <View style={[styles.bar, { height: Math.max(12, (value / maxChartValue) * 120) }]} />
-                  <Text style={styles.barLabel}>{row.label}</Text>
-                </View>
-              );
-            })}
+          <View style={styles.chartContent}>
+            <View style={styles.axisLabels}>
+              <Text style={styles.axisLabel}>{formatWeight(maxChartValue)} kg</Text>
+              <Text style={styles.axisLabel}>0</Text>
+            </View>
+            <View style={styles.chartColumn}>
+              <View style={styles.chartArea}>
+                <View pointerEvents="none" style={[styles.gridLine, styles.gridTop]} />
+                <View pointerEvents="none" style={[styles.gridLine, styles.gridMiddle]} />
+                <View pointerEvents="none" style={[styles.gridLine, styles.gridBottom]} />
+                {chartRows.map((row, index) => {
+                  const value = Number(viewMode === 'overview' ? row.volume_kg : row.best_weight_kg) || 0;
+                  const highlighted = value > 0 && value === maxChartValue;
+                  const isToday = new Date(row.finished_at).toDateString() === new Date().toDateString();
+                  const selected = index === selectedChartIndex;
+                  const barHeight = value > 0 ? Math.max(6, (value / (maxChartValue || 1)) * 116) : 0;
+                  return (
+                    <Pressable
+                      key={row.workout_id || row.finished_at}
+                      style={styles.barTouch}
+                      onPress={() => setSelectedChartIndex(index)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${row.label}: ${formatChartValue(value)} kilograms`}
+                      accessibilityState={{ selected }}
+                    >
+                      <Animated.View
+                        style={[
+                          styles.bar,
+                          (highlighted || isToday || selected) ? styles.barHighlight : styles.barMuted,
+                          {
+                            height: chartAnimation.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0, barHeight],
+                            }),
+                          },
+                        ]}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View style={styles.barLabels}>
+                {chartRows.map((row) => (
+                  <Text key={`label-${row.workout_id || row.finished_at}`} style={styles.barLabel} numberOfLines={1}>
+                    {row.label}
+                  </Text>
+                ))}
+              </View>
+            </View>
           </View>
         ) : (
           <Text style={styles.subtle}>
@@ -257,10 +321,13 @@ export function ProgressScreen({ onStartWorkout }) {
             keyboardType="number-pad"
             placeholderTextColor={colors.outline}
           />
-          <Pressable style={styles.goalButton} onPress={handleCreateWeeklyGoal}>
-            <MaterialIcons name="flag" size={18} color={colors.onPrimary} />
-            <Text style={styles.goalButtonText}>Set weekly goal</Text>
-          </Pressable>
+          <Button
+            variant="secondary"
+            title="Set weekly goal"
+            icon="flag"
+            onPress={handleCreateWeeklyGoal}
+            style={styles.goalButton}
+          />
         </View>
         {goalError ? <Text style={styles.errorText}>{goalError}</Text> : null}
         {!goals.length ? (
@@ -275,9 +342,13 @@ export function ProgressScreen({ onStartWorkout }) {
                 <Text style={styles.subtle}>{goal.status === 'complete' ? 'Completed' : goal.notes || 'Active goal'}</Text>
               </View>
               {goal.status !== 'complete' ? (
-                <Pressable style={styles.completeGoalButton} onPress={() => handleCompleteGoal(goal)}>
-                  <MaterialIcons name="check" size={18} color={colors.primary} />
-                </Pressable>
+                <Button
+                  variant="icon"
+                  icon="check"
+                  onPress={() => handleCompleteGoal(goal)}
+                  accessibilityLabel="Complete training goal"
+                  style={styles.completeGoalButton}
+                />
               ) : null}
             </View>
           ))
@@ -311,15 +382,13 @@ export function ProgressScreen({ onStartWorkout }) {
       </View>
 
       {actionError ? <Text style={styles.errorText}>{actionError}</Text> : null}
-      <Pressable
-        style={[styles.logButton, !featured && styles.disabledButton]}
+      <Button
+        title="Log top exercise"
+        icon="add"
         onPress={handleLogFeaturedExercise}
         disabled={!featured}
-        accessibilityRole="button"
-      >
-        <MaterialIcons name="add-circle" size={22} color={colors.onPrimary} />
-        <Text style={styles.logButtonText}>Log Top Exercise in Active Workout</Text>
-      </Pressable>
+        style={styles.logButton}
+      />
 
       <Modal
         visible={exercisePickerOpen}
@@ -337,14 +406,12 @@ export function ProgressScreen({ onStartWorkout }) {
           <View style={styles.exercisePicker}>
             <View style={styles.rowBetween}>
               <Text style={styles.cardTitle}>Choose an exercise</Text>
-              <Pressable
-                style={styles.iconButton}
+              <Button
+                variant="icon"
+                icon="close"
                 onPress={() => setExercisePickerOpen(false)}
-                accessibilityRole="button"
                 accessibilityLabel="Close exercise selection"
-              >
-                <MaterialIcons name="close" size={20} color={colors.onSurfaceVariant} />
-              </Pressable>
+              />
             </View>
             <Text style={styles.subtle}>Select a movement to view its progress.</Text>
             <ScrollView style={styles.exerciseChoices} keyboardShouldPersistTaps="handled">
@@ -409,6 +476,10 @@ function formatWeight(weight) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+function formatChartValue(value) {
+  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value || 0));
+}
+
 const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
   topCluster: { gap: spacing.sm },
@@ -419,34 +490,47 @@ const styles = StyleSheet.create({
   heading: { ...typography.headlineLarge, color: colors.onSurface },
   liveBadge: { ...typography.label, color: colors.onSurfaceVariant, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.surfaceHigh, textTransform: 'uppercase' },
   segment: { flexDirection: 'row', padding: 4, borderRadius: radius.xl, backgroundColor: colors.surfaceLow },
-  segmentOption: { flex: 1, minHeight: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, borderRadius: radius.lg, paddingHorizontal: spacing.xs },
+  segmentOption: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, borderRadius: radius.lg, paddingHorizontal: spacing.xs },
   segmentOptionText: { ...typography.label, color: colors.onSurfaceVariant, textAlign: 'center' },
   segmentActive: { backgroundColor: colors.surfaceHighest },
   segmentActiveText: { ...typography.label, color: colors.primary },
-  heroCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, gap: spacing.md },
-  muscleBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: 'rgba(158, 233, 57, 0.12)', textTransform: 'uppercase' },
+  heroCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
+  muscleBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: 'rgba(181, 239, 104, 0.12)', textTransform: 'uppercase' },
   subtle: { ...typography.caption, color: colors.onSurfaceVariant },
   heroTitle: { ...typography.headline, color: colors.onSurface, marginTop: 4 },
-  iconButton: { width: 40, height: 40, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceHigh },
+  iconButton: { width: 44, height: 44 },
   horizonRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
-  horizonPill: { minHeight: 32, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceLowest },
+  horizonPill: { minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceLowest },
   horizonPillActive: { backgroundColor: colors.primary },
   rangeText: { ...typography.label, color: colors.onSurfaceVariant },
   rangeTextActive: { color: colors.onPrimary },
   bentoRow: { flexDirection: 'row', gap: spacing.sm },
-  metricCard: { flex: 1, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer },
+  metricCard: { flex: 1, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
   metricLabel: { ...typography.label, color: colors.onSurfaceVariant },
-  metricValue: { ...typography.metricSmall, color: colors.onSurface, marginTop: spacing.xs },
+  metricValue: { ...typography.metricSmall, fontSize: 18, lineHeight: 24, color: colors.onSurface, marginTop: spacing.xs },
   primaryLabel: { ...typography.label, color: colors.primary, marginTop: spacing.sm },
-  chartCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, gap: spacing.md },
+  chartCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
   cardTitle: { ...typography.title, color: colors.onSurface },
   primaryBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh },
-  chartArea: { minHeight: 150, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.sm },
-  barWrap: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xs },
-  chartValue: { ...typography.label, fontSize: 9, color: colors.onSurfaceVariant },
-  bar: { width: '80%', borderRadius: radius.sm, backgroundColor: colors.primary },
-  barLabel: { ...typography.label, fontSize: 10, color: colors.onSurfaceVariant },
-  guidanceCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceHigh },
+  chartTooltip: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceLow },
+  tooltipDate: { ...typography.caption, color: colors.onSurfaceVariant },
+  tooltipValue: { ...typography.metricSmall, color: colors.primary },
+  chartContent: { flexDirection: 'row', gap: spacing.sm },
+  axisLabels: { height: 126, justifyContent: 'space-between' },
+  axisLabel: { ...typography.caption, fontSize: 10, color: colors.muted },
+  chartColumn: { flex: 1, minWidth: 0 },
+  chartArea: { height: 126, position: 'relative', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.md },
+  gridLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: 'rgba(203, 218, 231, 0.06)' },
+  gridTop: { top: 0 },
+  gridMiddle: { top: '50%' },
+  gridBottom: { bottom: 0 },
+  barTouch: { flex: 1, height: '100%', minWidth: 0, alignItems: 'center', justifyContent: 'flex-end' },
+  bar: { width: 9, borderTopLeftRadius: 999, borderTopRightRadius: 999 },
+  barHighlight: { backgroundColor: colors.primary },
+  barMuted: { backgroundColor: colors.surfaceHighest },
+  barLabels: { flexDirection: 'row', gap: spacing.md, paddingTop: spacing.xs },
+  barLabel: { flex: 1, ...typography.caption, fontSize: 10, color: colors.muted, textAlign: 'center' },
+  guidanceCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceHigh, borderWidth: 1, borderColor: colors.border },
   verifiedIcon: { width: 40, height: 40, borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
   darkBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: colors.surfaceLowest, textTransform: 'uppercase' },
   card: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
@@ -455,17 +539,14 @@ const styles = StyleSheet.create({
   bestText: { ...typography.metricSmall, color: colors.primary },
   track: { height: 8, borderRadius: radius.sm, backgroundColor: colors.surfaceLow, overflow: 'hidden' },
   fill: { height: 8, borderRadius: radius.sm, backgroundColor: colors.primary },
-  logButton: { height: 48, borderRadius: radius.xl, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
-  disabledButton: { opacity: 0.5 },
-  logButtonText: { ...typography.title, color: colors.onPrimary },
+  logButton: { width: '100%' },
   goalCreateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   goalInput: { width: 62, minHeight: 44, borderRadius: radius.lg, backgroundColor: colors.surfaceLow, color: colors.onSurface, textAlign: 'center', ...typography.metricSmall },
-  goalButton: { flex: 1, minHeight: 44, borderRadius: radius.lg, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
-  goalButtonText: { ...typography.label, color: colors.onPrimary },
+  goalButton: { flex: 1, minHeight: 44, paddingHorizontal: spacing.sm },
   goalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
-  completeGoalButton: { width: 40, height: 40, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceHigh },
+  completeGoalButton: { width: 44, height: 44, minHeight: 44 },
   errorText: { ...typography.caption, color: colors.error },
-  stateCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer },
+  stateCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
   modalOverlay: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.62)' },
   exercisePicker: { maxHeight: '80%', padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, gap: spacing.sm },
   exerciseChoices: { flexGrow: 0, marginTop: spacing.sm },

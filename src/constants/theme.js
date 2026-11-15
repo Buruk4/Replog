@@ -1,28 +1,28 @@
 export const colors = {
-  surface: '#101419',
-  surfaceLowest: '#0a0f13',
-  surfaceLow: '#181c21',
-  surfaceContainer: '#1c2025',
-  surfaceHigh: '#262a30',
-  surfaceHighest: '#31353b',
-  surfaceBright: '#36393f',
-  surfaceVariant: '#31353b',
-  onSurface: '#e0e2ea',
-  onSurfaceStrong: '#f3f4f6',
-  onSurfaceVariant: '#c1cab0',
-  muted: '#9ca3af',
-  outline: '#8b947d',
-  outlineVariant: '#424936',
-  primary: '#9ee939',
-  primaryContainer: '#84cc16',
-  onPrimary: '#1f3700',
+  surface: '#0b1016',
+  surfaceLowest: '#080c11',
+  surfaceLow: '#101720',
+  surfaceContainer: '#141c25',
+  surfaceHigh: '#1a2430',
+  surfaceHighest: '#222e3b',
+  surfaceBright: '#293746',
+  surfaceVariant: '#202b37',
+  onSurface: '#e7edf3',
+  onSurfaceStrong: '#f7f9fb',
+  onSurfaceVariant: '#aebbc8',
+  muted: '#8190a0',
+  outline: '#7f8e9d',
+  outlineVariant: '#3a4856',
+  primary: '#b5ef68',
+  primaryContainer: '#8fd044',
+  onPrimary: '#16250b',
   secondary: '#ffb95f',
   secondaryContainer: '#ee9800',
   onSecondary: '#472a00',
   tertiary: '#a1dbff',
   error: '#ffb4ab',
   errorContainer: '#93000a',
-  border: 'rgba(255, 255, 255, 0.08)',
+  border: 'rgba(203, 218, 231, 0.09)',
 };
 
 export const spacing = {
@@ -35,10 +35,10 @@ export const spacing = {
 };
 
 export const radius = {
-  sm: 4,
-  md: 6,
-  lg: 8,
-  xl: 12,
+  sm: 6,
+  md: 10,
+  lg: 14,
+  xl: 18,
 };
 
 export const typography = {
@@ -50,8 +50,8 @@ export const typography = {
   },
   headlineLarge: {
     fontFamily: 'Space Grotesk',
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 28,
+    lineHeight: 34,
     fontWeight: '700',
   },
   headline: {
@@ -80,8 +80,8 @@ export const typography = {
   },
   metric: {
     fontFamily: 'JetBrains Mono',
-    fontSize: 24,
-    lineHeight: 28,
+    fontSize: 28,
+    lineHeight: 34,
     fontWeight: '700',
   },
   metricSmall: {
