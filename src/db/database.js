@@ -1,0 +1,269 @@
+import * as SQLite from 'expo-sqlite';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const DATABASE_NAME = 'replog.db';
+const SCHEMA_VERSION = 4;
+const PREFERENCE_UNIT_KEY = 'replog.weightUnit';
+const DEFAULT_REST_SECONDS_KEY = 'replog.defaultRestSeconds';
+
+const STARTER_EXERCISES = [
+  { name: 'Barbell Bench Press', muscle_group: 'Chest', equipment: 'Barbell' },
+  { name: 'Incline Dumbbell Press', muscle_group: 'Chest / Shoulders', equipment: 'Dumbbells' },
+  { name: 'Barbell Row', muscle_group: 'Back', equipment: 'Barbell' },
+  { name: 'Back Squat', muscle_group: 'Legs', equipment: 'Barbell' },
+  { name: 'Romanian Deadlift', muscle_group: 'Hamstrings', equipment: 'Barbell' },
+];
+
+let databasePromise;
+
+export function getDatabase() {
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME);
+  }
+
+  return databasePromise;
+}
+
+export async function initializeDatabase() {
+  const db = await getDatabase();
+
+  await db.execAsync('PRAGMA foreign_keys = ON;');
+
+  const [{ user_version: currentVersion }] = await db.getAllAsync('PRAGMA user_version;');
+
+  if (currentVersion < 1) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS exercises (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          muscle_group TEXT NOT NULL,
+          equipment TEXT,
+          is_custom INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS workout_sessions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          started_at TEXT NOT NULL,
+          finished_at TEXT,
+          notes TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS workout_exercises (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          workout_id INTEGER NOT NULL,
+          exercise_id INTEGER NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          FOREIGN KEY (workout_id) REFERENCES workout_sessions(id) ON DELETE CASCADE,
+          FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE RESTRICT
+        );
+
+        CREATE TABLE IF NOT EXISTS sets (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          workout_exercise_id INTEGER NOT NULL,
+          set_number INTEGER NOT NULL,
+          weight_kg REAL NOT NULL,
+          reps INTEGER NOT NULL,
+          completed INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          FOREIGN KEY (workout_exercise_id) REFERENCES workout_exercises(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_exercises_name ON exercises(name);
+        CREATE INDEX IF NOT EXISTS idx_workout_sessions_started_at ON workout_sessions(started_at);
+        CREATE INDEX IF NOT EXISTS idx_workout_exercises_workout_id ON workout_exercises(workout_id);
+        CREATE INDEX IF NOT EXISTS idx_sets_workout_exercise_id ON sets(workout_exercise_id);
+
+        PRAGMA user_version = 1;
+      `);
+    });
+  }
+
+  if (currentVersion < 2) {
+    await db.withTransactionAsync(async () => {
+      await addColumnIfMissing(db, 'exercises', 'archived_at', 'TEXT');
+      await addColumnIfMissing(db, 'workout_exercises', 'notes', 'TEXT');
+      await addColumnIfMissing(db, 'sets', 'updated_at', 'TEXT');
+
+      await db.execAsync(`
+        CREATE INDEX IF NOT EXISTS idx_exercises_archived_at ON exercises(archived_at);
+        CREATE INDEX IF NOT EXISTS idx_workout_sessions_finished_at ON workout_sessions(finished_at);
+        CREATE INDEX IF NOT EXISTS idx_workout_exercises_exercise_id ON workout_exercises(exercise_id);
+        PRAGMA user_version = 2;
+      `);
+    });
+  }
+
+  if (currentVersion < 3) {
+    await db.withTransactionAsync(async () => {
+      await addColumnIfMissing(db, 'exercises', 'favorite_at', 'TEXT');
+
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS workout_templates (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS template_exercises (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          template_id INTEGER NOT NULL,
+          exercise_id INTEGER NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          notes TEXT,
+          planned_sets INTEGER NOT NULL DEFAULT 3,
+          target_reps TEXT,
+          target_weight_kg REAL,
+          FOREIGN KEY (template_id) REFERENCES workout_templates(id) ON DELETE CASCADE,
+          FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE RESTRICT
+        );
+
+        CREATE TABLE IF NOT EXISTS training_goals (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          exercise_id INTEGER,
+          goal_type TEXT NOT NULL,
+          target_value REAL NOT NULL,
+          target_reps INTEGER,
+          status TEXT NOT NULL DEFAULT 'active',
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          completed_at TEXT,
+          FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE SET NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_exercises_favorite_at ON exercises(favorite_at);
+        CREATE INDEX IF NOT EXISTS idx_template_exercises_template_id ON template_exercises(template_id);
+        CREATE INDEX IF NOT EXISTS idx_training_goals_status ON training_goals(status);
+        PRAGMA user_version = 3;
+      `);
+    });
+  }
+
+  if (currentVersion < 4) {
+    await db.withTransactionAsync(async () => {
+      await addColumnIfMissing(db, 'exercises', 'archived_at', 'TEXT');
+      await addColumnIfMissing(db, 'exercises', 'favorite_at', 'TEXT');
+      await addColumnIfMissing(db, 'workout_exercises', 'notes', 'TEXT');
+      await addColumnIfMissing(db, 'sets', 'updated_at', 'TEXT');
+
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS workout_templates (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS template_exercises (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          template_id INTEGER NOT NULL,
+          exercise_id INTEGER NOT NULL,
+          position INTEGER NOT NULL DEFAULT 0,
+          notes TEXT,
+          planned_sets INTEGER NOT NULL DEFAULT 3,
+          target_reps TEXT,
+          target_weight_kg REAL,
+          FOREIGN KEY (template_id) REFERENCES workout_templates(id) ON DELETE CASCADE,
+          FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE RESTRICT
+        );
+
+        CREATE TABLE IF NOT EXISTS training_goals (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          exercise_id INTEGER,
+          goal_type TEXT NOT NULL,
+          target_value REAL NOT NULL,
+          target_reps INTEGER,
+          status TEXT NOT NULL DEFAULT 'active',
+          notes TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          completed_at TEXT,
+          FOREIGN KEY (exercise_id) REFERENCES exercises(id) ON DELETE SET NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_exercises_archived_at ON exercises(archived_at);
+        CREATE INDEX IF NOT EXISTS idx_exercises_favorite_at ON exercises(favorite_at);
+        CREATE INDEX IF NOT EXISTS idx_workout_sessions_finished_at ON workout_sessions(finished_at);
+        CREATE INDEX IF NOT EXISTS idx_workout_exercises_exercise_id ON workout_exercises(exercise_id);
+        CREATE INDEX IF NOT EXISTS idx_template_exercises_template_id ON template_exercises(template_id);
+        CREATE INDEX IF NOT EXISTS idx_training_goals_status ON training_goals(status);
+        PRAGMA user_version = 4;
+      `);
+    });
+  }
+
+  const savedUnit = await AsyncStorage.getItem(PREFERENCE_UNIT_KEY);
+  if (!savedUnit) {
+    await AsyncStorage.setItem(PREFERENCE_UNIT_KEY, 'kg');
+  }
+  const savedRest = await AsyncStorage.getItem(DEFAULT_REST_SECONDS_KEY);
+  if (!savedRest) {
+    await AsyncStorage.setItem(DEFAULT_REST_SECONDS_KEY, '90');
+  }
+
+  await ensureStarterExercises(db);
+
+  return db;
+}
+
+async function ensureStarterExercises(db) {
+  for (const exercise of STARTER_EXERCISES) {
+    await db.runAsync(
+      `
+        INSERT INTO exercises (name, muscle_group, equipment, is_custom)
+        SELECT ?, ?, ?, 0
+        WHERE NOT EXISTS (
+          SELECT 1 FROM exercises WHERE name = ?
+        );
+      `,
+      [exercise.name, exercise.muscle_group, exercise.equipment, exercise.name],
+    );
+  }
+}
+
+async function addColumnIfMissing(db, tableName, columnName, definition) {
+  const columns = await db.getAllAsync(`PRAGMA table_info(${tableName});`);
+  const exists = columns.some((column) => column.name === columnName);
+
+  if (!exists) {
+    await db.execAsync(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition};`);
+  }
+}
+
+export async function getWeightUnitPreference() {
+  return (await AsyncStorage.getItem(PREFERENCE_UNIT_KEY)) || 'kg';
+}
+
+export async function setWeightUnitPreference(unit) {
+  const normalized = unit === 'lb' ? 'lb' : 'kg';
+  await AsyncStorage.setItem(PREFERENCE_UNIT_KEY, normalized);
+  return normalized;
+}
+
+export async function getDefaultRestSeconds() {
+  const saved = Number.parseInt((await AsyncStorage.getItem(DEFAULT_REST_SECONDS_KEY)) || '90', 10);
+  return Number.isFinite(saved) && saved > 0 ? saved : 90;
+}
+
+export async function setDefaultRestSeconds(seconds) {
+  const clean = String(seconds).trim();
+  if (!/^\d+$/.test(clean)) {
+    throw new Error('Rest interval must be a whole number between 15 and 900 seconds.');
+  }
+
+  const parsed = Number(clean);
+  if (parsed < 15 || parsed > 900) {
+    throw new Error('Rest interval must be between 15 and 900 seconds.');
+  }
+
+  await AsyncStorage.setItem(DEFAULT_REST_SECONDS_KEY, String(parsed));
+  return parsed;
+}
+
+export const schemaNotes = {
+  version: SCHEMA_VERSION,
+  weightStorage: 'Weights are stored canonically as kilograms in sets.weight_kg. Unit preference only changes display/input conversion.',
+};

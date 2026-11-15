@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { colors: { "error": "#ffb4ab", "surface-variant": "#31353b", "surface-dim": "#101419", "surface-container": "#1c2025", "surface-container-high": "#262a30", "primary-fixed-dim": "#91db2a", "surface-container-low": "#181c21", "on-secondary-fixed-variant": "#653e00", "surface-bright": "#36393f", "on-secondary-container": "#5b3800", "error-container": "#93000a", "inverse-on-surface": "#2d3136", "on-tertiary-container": "#004f6c", "on-primary-container": "#315200", "tertiary-container": "#45c4ff", "tertiary": "#a1dbff", "on-secondary-fixed": "#2a1700", "primary-container": "#84cc16", "secondary-fixed-dim": "#ffb95f", "secondary-container": "#ee9800", "on-primary": "#1f3700", "surface": "#101419", "on-surface": "#e0e2ea", "on-primary-fixed": "#102000", "on-background": "#e0e2ea", "outline-variant": "#424936", "primary-fixed": "#acf847", "surface-tint": "#91db2a", "surface-container-lowest": "#0a0f13", "secondary": "#ffb95f", "on-surface-variant": "#c1cab0", "inverse-primary": "#416900", "tertiary-fixed-dim": "#7bd0ff", "on-tertiary-fixed": "#001e2c", "surface-container-highest": "#31353b", "on-tertiary": "#00354a", "primary": "#9ee939", "background": "#101419", "tertiary-fixed": "#c4e7ff", "outline": "#8b947d", "on-tertiary-fixed-variant": "#004c69", "secondary-fixed": "#ffddb8", "on-error": "#690005", "on-secondary": "#472a00", "on-primary-fixed-variant": "#304f00", "on-error-container": "#ffdad6", "inverse-surface": "#e0e2ea" }, borderRadius: { "DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem" }, spacing: { "margin": "1rem", "space-md": "0.75rem", "space-xs": "0.25rem", "space-lg": "1rem", "space-xl": "1.5rem", "space-2xl": "2rem", "margin-md": "1.5rem", "space-sm": "0.5rem", "gutter": "0.75rem", "gutter-md": "1rem" }, fontFamily: { "headline-lg-mobile": ["Space Grotesk"], "metric-num": ["JetBrains Mono"], "headline-md": ["Space Grotesk"], "body-md": ["Inter"], "label-md": ["JetBrains Mono"], "display-lg-mobile": ["Space Grotesk"], "metric-num-lg": ["JetBrains Mono"], "body-lg": ["Inter"], "body-sm": ["Inter"], "headline-sm": ["Space Grotesk"], "label-sm": ["JetBrains Mono"], "headline-lg": ["Space Grotesk"], "display-lg": ["Space Grotesk"] }, fontSize: { "headline-lg-mobile": ["26px", { lineHeight: "32px", fontWeight: "700" }], "metric-num": ["24px", { lineHeight: "28px", fontWeight: "700" }], "headline-md": ["22px", { lineHeight: "28px", fontWeight: "600" }], "body-md": ["14px", { lineHeight: "20px", fontWeight: "400" }], "label-md": ["13px", { lineHeight: "16px", fontWeight: "600" }], "display-lg-mobile": ["36px", { lineHeight: "40px", fontWeight: "700" }], "metric-num-lg": ["32px", { lineHeight: "36px", fontWeight: "700" }], "body-lg": ["16px", { lineHeight: "24px", fontWeight: "500" }], "body-sm": ["12px", { lineHeight: "16px", fontWeight: "400" }], "headline-sm": ["18px", { lineHeight: "24px", fontWeight: "600" }], "label-sm": ["11px", { lineHeight: "14px", fontWeight: "500" }], "headline-lg": ["32px", { lineHeight: "38px", fontWeight: "700" }], "display-lg": ["48px", { lineHeight: "52px", fontWeight: "700" }] } } } };</script><style>@layer base{html,body{width:100vw;margin:0;padding:0;background-color:#101419;color:#e0e2ea;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface font-body-md text-body-md text-on-surface flex flex-col min-h-screen selection:bg-primary selection:text-on-primary"><header class="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl pt-safe shadow-[0_1px_8px_rgba(0,0,0,0.4)]"><div class="h-14 px-margin flex items-center justify-between max-w-[540px] mx-auto w-full"><div class="flex items-center gap-space-sm"><div class="w-2.5 h-2.5 bg-primary rounded-full"></div><span class="font-headline-sm text-headline-sm tracking-tight text-on-surface font-bold">REPLOG</span><span class="text-outline-variant font-label-sm text-label-sm tracking-widest pl-space-xs">/</span><span class="font-headline-sm text-headline-sm tracking-tight text-on-surface-variant">Progress</span></div><div class="flex items-center gap-space-sm"><button aria-label="Notifications" class="w-11 h-11 flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"><span class="material-symbols-outlined text-[20px]">notifications</span></button><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex flex-col relative w-full pt-14 pb-32 px-margin max-w-[540px] mx-auto bg-surface min-h-screen"><div class="flex flex-col w-full space-y-space-lg">
+<!-- Top Navigation & View Mode Switcher -->
+<div class="flex flex-col gap-space-sm pt-space-xs">
+<div class="flex items-center justify-between">
+<h1 class="font-headline-lg-mobile text-headline-lg-mobile tracking-tight text-on-surface">Analytics</h1>
+<span class="inline-flex items-center gap-1.5 px-space-sm py-0.5 rounded-full bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+        LIVE SYNC
+      </span>
+</div>
+<!-- Segmented Segment Control (Overview vs Exercise Deep-Dive) -->
+<div class="grid grid-cols-2 p-1 rounded-xl bg-surface-container-low">
+<button class="py-2.5 rounded-lg text-center font-headline-sm text-label-md text-on-surface-variant hover:text-on-surface transition-all" type="button">
+        Overview
+      </button>
+<button class="py-2.5 rounded-lg bg-surface-container-highest shadow-md text-center font-headline-sm text-label-md text-primary font-bold transition-all flex items-center justify-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[16px]">query_stats</span>
+        Exercise Deep-Dive
+      </button>
+</div>
+</div>
+<!-- Exercise Picker & Visual Hero Card -->
+<div class="relative overflow-hidden rounded-xl bg-surface-container p-space-lg shadow-md">
+<div class="relative z-10 flex flex-col gap-space-md">
+<div class="flex items-start justify-between gap-space-sm">
+<div class="flex-1 min-w-0">
+<div class="flex items-center gap-space-xs">
+<span class="px-2 py-0.5 rounded bg-primary-container/20 text-primary font-label-sm text-label-sm uppercase tracking-wider font-bold">Chest</span>
+<span class="text-on-surface-variant text-label-sm font-label-sm">• Compound Primary</span>
+</div>
+<div class="mt-1 flex items-center gap-2 cursor-pointer group">
+<h2 class="font-headline-md text-headline-md text-on-surface truncate">Barbell Bench Press</h2>
+<span class="material-symbols-outlined text-primary text-[20px] transition-transform group-hover:translate-y-0.5">expand_more</span>
+</div>
+</div>
+<button aria-label="Exercise History Options" class="w-10 h-10 flex items-center justify-center rounded-lg bg-surface-container-high text-on-surface-variant hover:text-on-surface">
+<span class="material-symbols-outlined text-[20px]">tune</span>
+</button>
+</div>
+<!-- Time Horizon Filters -->
+<div class="flex items-center justify-between gap-1 overflow-x-auto pt-space-xs pb-0.5">
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-colors">1M</button>
+<button class="px-3.5 py-1.5 rounded-lg bg-primary text-on-primary font-label-sm text-label-sm font-bold shadow-sm">3M</button>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-colors">6M</button>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-colors">1Y</button>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface font-label-sm text-label-sm transition-colors">ALL</button>
+</div>
+</div>
+</div>
+<!-- Key Metrics Bento Row -->
+<div class="grid grid-cols-3 gap-space-sm">
+<!-- Est 1RM -->
+<div class="flex flex-col p-space-md rounded-xl bg-surface-container shadow-sm">
+<span class="text-on-surface-variant font-label-sm text-label-sm tracking-tight truncate">Est. 1RM</span>
+<div class="mt-1 flex items-baseline gap-1">
+<span class="font-metric-num text-metric-num text-on-surface">108</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">kg</span>
+</div>
+<div class="mt-2 inline-flex items-center gap-0.5 text-primary font-label-sm text-label-sm font-bold">
+<span class="material-symbols-outlined text-[14px]">trending_up</span>
+<span>+6.5kg</span>
+</div>
+</div>
+<!-- Best Set PR -->
+<div class="flex flex-col p-space-md rounded-xl bg-surface-container shadow-sm">
+<span class="text-on-surface-variant font-label-sm text-label-sm tracking-tight truncate">Best Set (PR)</span>
+<div class="mt-1 flex items-baseline gap-1">
+<span class="font-metric-num text-headline-sm text-on-surface truncate">82.5</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">×10</span>
+</div>
+<div class="mt-2 flex items-center gap-1 text-secondary font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[13px]">military_tech</span>
+<span class="truncate">Oct 24</span>
+</div>
+</div>
+<!-- Frequency -->
+<div class="flex flex-col p-space-md rounded-xl bg-surface-container shadow-sm">
+<span class="text-on-surface-variant font-label-sm text-label-sm tracking-tight truncate">Pace / Wk</span>
+<div class="mt-1 flex items-baseline gap-1">
+<span class="font-metric-num text-metric-num text-on-surface">2.1</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">×</span>
+</div>
+<div class="mt-2 flex items-center gap-1 text-on-surface-variant font-label-sm text-label-sm">
+<span class="w-1.5 h-1.5 rounded-full bg-tertiary"></span>
+<span class="truncate">Consistent</span>
+</div>
+</div>
+</div>
+<!-- Kinetic Performance Chart Card -->
+<div class="flex flex-col p-space-lg rounded-xl bg-surface-container shadow-md">
+<div class="flex items-center justify-between pb-space-sm">
+<div class="flex flex-col">
+<span class="font-headline-sm text-headline-sm text-on-surface">Top Working Set Progression</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Load (kg) over last 12 sessions</span>
+</div>
+<div class="px-2 py-1 rounded bg-surface-container-high flex items-center gap-1.5 text-primary font-label-sm text-label-sm font-semibold">
+<span class="w-2 h-2 rounded-full bg-primary"></span>
+<span>+13.7%</span>
+</div>
+</div>
+<!-- Chart Visualizer -->
+<div class="relative w-full h-44 mt-space-md flex flex-col justify-end">
+<!-- Glow & SVG Line -->
+<svg class="w-full h-36 overflow-visible" preserveaspectratio="none" viewbox="0 0 340 120">
+<defs>
+<lineargradient id="areaGradient" x1="0" x2="0" y1="0" y2="1">
+<stop offset="0%" stop-color="#9ee939" stop-opacity="0.35"></stop>
+<stop offset="90%" stop-color="#9ee939" stop-opacity="0.0"></stop>
+</lineargradient>
+<filter height="140%" id="glow" width="140%" x="-20%" y="-20%">
+<fedropshadow dx="0" dy="2" flood-color="#9ee939" flood-opacity="0.5" stddeviation="3"></fedropshadow>
+</filter>
+</defs>
+<!-- Subtle Horizontal Grid Lines -->
+<line stroke="#31353b" stroke-dasharray="3,3" stroke-width="1" x1="0" x2="340" y1="20" y2="20"></line>
+<line stroke="#31353b" stroke-dasharray="3,3" stroke-width="1" x1="0" x2="340" y1="65" y2="65"></line>
+<line stroke="#31353b" stroke-dasharray="3,3" stroke-width="1" x1="0" x2="340" y1="110" y2="110"></line>
+<!-- Area Fill -->
+<polygon fill="url(#areaGradient)" points="0,110 0,98 30,94 62,90 92,84 122,85 154,76 184,72 216,60 248,60 280,48 310,48 340,24 340,110"></polygon>
+<!-- Polyline Path -->
+<polyline fill="none" filter="url(#glow)" points="0,98 30,94 62,90 92,84 122,85 154,76 184,72 216,60 248,60 280,48 310,48 340,24" stroke="#9ee939" stroke-linecap="round" stroke-linejoin="round" stroke-width="3"></polyline>
+<!-- Highlighted Data Nodes -->
+<circle cx="0" cy="98" fill="#1c2025" r="3.5" stroke="#9ee939" stroke-width="2"></circle>
+<circle cx="154" cy="76" fill="#1c2025" r="3.5" stroke="#9ee939" stroke-width="2"></circle>
+<circle cx="248" cy="60" fill="#1c2025" r="3.5" stroke="#9ee939" stroke-width="2"></circle>
+<circle cx="340" cy="24" fill="#9ee939" r="5" stroke="#101419" stroke-width="2"></circle>
+</svg>
+<!-- Active Point Tooltip Marker -->
+<div class="absolute right-0 top-0 -mt-1 flex flex-col items-end pointer-events-none">
+<div class="px-2 py-1 rounded bg-primary text-on-primary font-metric-num text-label-sm shadow-md font-bold flex items-center gap-1">
+<span>82.5 kg</span>
+<span class="text-[10px] opacity-80">(PR)</span>
+</div>
+</div>
+</div>
+<!-- X Axis Timestamps -->
+<div class="flex items-center justify-between pt-space-sm text-on-surface-variant font-label-sm text-label-sm">
+<span>Aug 14 (72.5kg)</span>
+<span>Sep 18 (77.5kg)</span>
+<span class="text-primary font-bold">Oct 24 (82.5kg)</span>
+</div>
+</div>
+<!-- Progression Guidance Card (Smart Recommendation Coach) -->
+<div class="flex flex-col p-space-lg rounded-xl bg-surface-container-high relative overflow-hidden shadow-md">
+<div class="flex items-start gap-space-md">
+<div class="w-10 h-10 rounded-xl bg-primary text-on-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[24px]">verified</span>
+</div>
+<div class="flex flex-col flex-1 min-w-0">
+<div class="flex items-center justify-between">
+<span class="font-headline-sm text-headline-sm text-on-surface">Target Cleared!</span>
+<span class="px-2 py-0.5 rounded bg-surface-container-lowest font-label-sm text-label-sm text-primary font-bold">DOUBLE PROGRESSION</span>
+</div>
+<p class="mt-1 font-body-md text-body-md text-on-surface-variant leading-relaxed">
+          Completed <span class="text-on-surface font-semibold">82.5 kg for 10 reps</span> on your top set. Standard progression criteria met.
+        </p>
+</div>
+</div>
+<div class="mt-space-md p-space-md rounded-lg bg-surface-container-lowest flex flex-col gap-space-xs">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Suggested Next Target</span>
+<span class="font-label-sm text-label-sm text-secondary font-semibold">+2.5 kg Bump</span>
+</div>
+<div class="flex items-baseline gap-2">
+<span class="font-metric-num text-metric-num text-primary">85.0 kg</span>
+<span class="font-body-md text-body-md text-on-surface">for 6–8 reps</span>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Once you build back to 10 reps across 3 sets, step up again.</span>
+</div>
+<div class="mt-space-md flex items-center gap-space-sm">
+<button class="flex-1 py-2.5 px-space-md rounded-lg bg-primary text-on-primary font-headline-sm text-label-md font-bold flex items-center justify-center gap-1.5 transition-transform active:scale-[0.98]">
+<span class="material-symbols-outlined text-[18px]">check</span>
+        Accept Target for Next Session
+      </button>
+<button aria-label="Dismiss Suggestion" class="w-11 h-11 rounded-lg bg-surface-container text-on-surface-variant hover:text-on-surface flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px]">close</span>
+</button>
+</div>
+</div>
+<!-- Recent Performance Log History List -->
+<div class="flex flex-col space-y-space-sm">
+<div class="flex items-center justify-between px-space-xs">
+<span class="font-headline-sm text-headline-sm text-on-surface">Recent Sessions</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">3 sets recorded</span>
+</div>
+<!-- Session 1 (PR Day) -->
+<div class="flex flex-col p-space-md rounded-xl bg-surface-container shadow-sm space-y-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<span class="font-headline-sm text-label-md text-on-surface font-bold">Oct 24</span>
+<span class="text-on-surface-variant font-label-sm text-label-sm">• Friday Push A</span>
+</div>
+<span class="px-2 py-0.5 rounded bg-primary text-on-primary font-label-sm text-label-sm font-bold tracking-wider">NEW PR</span>
+</div>
+<div class="grid grid-cols-3 gap-2 pt-1 font-metric-num text-body-md">
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 1</span>
+<span class="text-primary font-bold">82.5 × 10</span>
+</div>
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 2</span>
+<span class="text-on-surface">82.5 × 9</span>
+</div>
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 3</span>
+<span class="text-on-surface">82.5 × 8</span>
+</div>
+</div>
+<div class="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm pt-1">
+<span>Total Volume: 2,227.5 kg</span>
+<span class="text-tertiary">RPE 9.0</span>
+</div>
+</div>
+<!-- Session 2 (Target Met) -->
+<div class="flex flex-col p-space-md rounded-xl bg-surface-container shadow-sm space-y-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<span class="font-headline-sm text-label-md text-on-surface font-bold">Oct 18</span>
+<span class="text-on-surface-variant font-label-sm text-label-sm">• Saturday Push A</span>
+</div>
+<span class="px-2 py-0.5 rounded bg-surface-container-high text-primary font-label-sm text-label-sm font-bold">TARGET MET</span>
+</div>
+<div class="grid grid-cols-3 gap-2 pt-1 font-metric-num text-body-md">
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 1</span>
+<span class="text-on-surface">80.0 × 10</span>
+</div>
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 2</span>
+<span class="text-on-surface">80.0 × 10</span>
+</div>
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 3</span>
+<span class="text-on-surface">80.0 × 10</span>
+</div>
+</div>
+<div class="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm pt-1">
+<span>Total Volume: 2,400.0 kg</span>
+<span class="text-tertiary">RPE 8.5</span>
+</div>
+</div>
+<!-- Session 3 (Building Phase) -->
+<div class="flex flex-col p-space-md rounded-xl bg-surface-container shadow-sm space-y-space-sm">
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-space-xs">
+<span class="font-headline-sm text-label-md text-on-surface font-bold">Oct 12</span>
+<span class="text-on-surface-variant font-label-sm text-label-sm">• Sunday Push A</span>
+</div>
+<span class="text-on-surface-variant font-label-sm text-label-sm">Rep Building</span>
+</div>
+<div class="grid grid-cols-3 gap-2 pt-1 font-metric-num text-body-md">
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 1</span>
+<span class="text-on-surface">80.0 × 10</span>
+</div>
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 2</span>
+<span class="text-on-surface">80.0 × 9</span>
+</div>
+<div class="p-2 rounded bg-surface-container-high flex flex-col items-center">
+<span class="text-on-surface-variant font-label-sm text-label-sm">SET 3</span>
+<span class="text-on-surface">80.0 × 8</span>
+</div>
+</div>
+<div class="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm pt-1">
+<span>Total Volume: 2,160.0 kg</span>
+<span class="text-tertiary">RPE 9.0</span>
+</div>
+</div>
+</div>
+<!-- Sticky Bottom Interactive Dock (Safe Margin offset handled by shell) -->
+<div class="pt-space-md">
+<button class="w-full h-12 rounded-xl bg-primary text-on-primary font-headline-sm text-headline-sm font-bold flex items-center justify-center gap-2 shadow-lg hover:brightness-105 active:scale-[0.98] transition-all" type="button">
+<span class="material-symbols-outlined text-[22px]">add_circle</span>
+<span>+ Log Bench Press in Active Workout</span>
+</button>
+</div>
+</div></main><nav class="fixed bottom-0 inset-x-0 z-50 pb-safe bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_-4px_16px_rgba(0,0,0,0.6)]" data-active-classes="text-primary font-bold"><div class="max-w-[540px] mx-auto flex items-center justify-around h-16 px-space-xs"><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[48px] px-space-sm py-space-xs text-on-surface-variant transition-colors hover:text-on-surface" data-path="home" href="#"><span class="material-symbols-outlined text-[22px]">fitness_center</span><span class="font-label-sm text-label-sm tracking-tight mt-0.5">Home</span></a><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[48px] px-space-sm py-space-xs text-on-surface-variant transition-colors hover:text-on-surface" data-path="history" href="#"><span class="material-symbols-outlined text-[22px]">history</span><span class="font-label-sm text-label-sm tracking-tight mt-0.5">History</span></a><a aria-current="page" class="flex flex-col items-center justify-center min-w-[56px] min-h-[48px] px-space-sm py-space-xs transition-colors text-primary font-bold" data-path="progress" href="#"><span class="material-symbols-outlined text-[22px]">show_chart</span><span class="font-label-sm text-label-sm tracking-tight mt-0.5">Progress</span></a><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[48px] px-space-sm py-space-xs text-on-surface-variant transition-colors hover:text-on-surface" data-path="exercises" href="#"><span class="material-symbols-outlined text-[22px]">local_fire_department</span><span class="font-label-sm text-label-sm tracking-tight mt-0.5">Exercises</span></a></div></nav></body></html>
