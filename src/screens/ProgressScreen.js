@@ -203,8 +203,12 @@ export function ProgressScreen({ onStartWorkout }) {
         </View>
       ) : (
         <View style={styles.bentoRow}>
-          <MetricCard label="Est. 1RM" value={`${estimateOneRepMax(featured)}kg`} trend="+ calc" />
-          <MetricCard label="Best Set" value={featured ? `${formatWeight(featured.best_weight_kg)} x ${featured.best_reps}` : '0 x 0'} trend="PR" />
+          <MetricCard
+            label="Est. 1RM"
+            value={featured && featured.tracking_mode === 'weighted' ? `${estimateOneRepMax(featured)}kg` : '—'}
+            trend="+ calc"
+          />
+          <MetricCard label="Best Set" value={featured ? formatBestSet(featured) : '—'} trend="PR" />
           <MetricCard label="Completed Sets" value={String(featured?.completed_sets || 0)} trend="logged" />
         </View>
       )}
@@ -225,7 +229,7 @@ export function ProgressScreen({ onStartWorkout }) {
           <View style={styles.chartTooltip} accessibilityLiveRegion="polite">
             <Text style={styles.tooltipDate}>{selectedChartRow.label}</Text>
             <Text style={styles.tooltipValue}>
-              {formatChartValue(viewMode === 'overview' ? selectedChartRow.volume_kg : selectedChartRow.best_weight_kg)} kg
+              {formatChartTooltipValue(viewMode, selectedChartRow, featured?.tracking_mode)}
             </Text>
           </View>
         ) : null}
@@ -370,12 +374,12 @@ export function ProgressScreen({ onStartWorkout }) {
                   <Text style={styles.exerciseName}>{exercise.name}</Text>
                   <Text style={styles.subtle}>{exercise.muscle_group}</Text>
                 </View>
-                <Text style={styles.bestText}>{formatWeight(exercise.best_weight_kg)} kg</Text>
+                <Text style={styles.bestText}>{formatBestMetric(exercise)}</Text>
               </View>
               <View style={styles.track}>
                 <View style={[styles.fill, { width: `${Math.max(4, (Number(exercise.volume_kg || 0) / maxVolume) * 100)}%` }]} />
               </View>
-              <Text style={styles.subtle}>{exercise.completed_sets} sets - {formatWeight(exercise.volume_kg)} kg total volume</Text>
+              <Text style={styles.subtle}>{formatVolumeLabel(exercise)}</Text>
             </View>
           ))
         )}
@@ -469,6 +473,60 @@ function StateCard({ title, body, loading }) {
 function estimateOneRepMax(exercise) {
   if (!exercise?.best_weight_kg || !exercise?.best_reps) return '0';
   return formatWeight(Number(exercise.best_weight_kg) * (1 + Number(exercise.best_reps) / 30));
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Number(seconds || 0));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${minutes}:${String(secs).padStart(2, '0')}`;
+}
+
+function formatBestSet(exercise) {
+  const mode = exercise.tracking_mode || 'weighted';
+  if (mode === 'reps') {
+    return `${exercise.best_reps || 0} reps`;
+  }
+  if (mode === 'timed') {
+    return formatDuration(exercise.best_duration_seconds);
+  }
+  return `${formatWeight(exercise.best_weight_kg)} x ${exercise.best_reps || 0}`;
+}
+
+function formatBestMetric(exercise) {
+  const mode = exercise.tracking_mode || 'weighted';
+  if (mode === 'reps') {
+    return `${exercise.best_reps || 0} reps`;
+  }
+  if (mode === 'timed') {
+    return formatDuration(exercise.best_duration_seconds);
+  }
+  return `${formatWeight(exercise.best_weight_kg)} kg`;
+}
+
+function formatVolumeLabel(exercise) {
+  const mode = exercise.tracking_mode || 'weighted';
+  if (mode === 'timed') {
+    return `${exercise.completed_sets} sets - ${formatDuration(exercise.total_duration_seconds)} total time`;
+  }
+  if (mode === 'reps') {
+    return `${exercise.completed_sets} sets logged`;
+  }
+  return `${exercise.completed_sets} sets - ${formatWeight(exercise.volume_kg)} kg total volume`;
+}
+
+function formatChartTooltipValue(viewMode, row) {
+  if (viewMode === 'overview') {
+    return `${formatChartValue(row.volume_kg)} kg`;
+  }
+  const mode = row.tracking_mode || 'weighted';
+  if (mode === 'reps') {
+    return `${row.best_weight_kg || 0} kg x ${row.best_reps || 0} reps`;
+  }
+  if (mode === 'timed') {
+    return `${formatDuration(row.best_duration_seconds)}`;
+  }
+  return `${formatChartValue(row.best_weight_kg)} kg`;
 }
 
 function formatWeight(weight) {

@@ -2,16 +2,32 @@ import * as SQLite from 'expo-sqlite';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const DATABASE_NAME = 'replog.db';
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const PREFERENCE_UNIT_KEY = 'replog.weightUnit';
 const DEFAULT_REST_SECONDS_KEY = 'replog.defaultRestSeconds';
 
+export const EXERCISE_TRACKING_MODES = {
+  weighted: 'weighted',
+  reps: 'reps',
+  timed: 'timed',
+};
+
+export const TRACKING_MODE_LABELS = {
+  weighted: 'Weighted',
+  reps: 'Reps',
+  timed: 'Timed',
+};
+
 const STARTER_EXERCISES = [
-  { name: 'Barbell Bench Press', muscle_group: 'Chest', equipment: 'Barbell' },
-  { name: 'Incline Dumbbell Press', muscle_group: 'Chest / Shoulders', equipment: 'Dumbbells' },
-  { name: 'Barbell Row', muscle_group: 'Back', equipment: 'Barbell' },
-  { name: 'Back Squat', muscle_group: 'Legs', equipment: 'Barbell' },
-  { name: 'Romanian Deadlift', muscle_group: 'Hamstrings', equipment: 'Barbell' },
+  { name: 'Barbell Bench Press', muscle_group: 'Chest', equipment: 'Barbell', tracking_mode: 'weighted' },
+  { name: 'Incline Dumbbell Press', muscle_group: 'Chest / Shoulders', equipment: 'Dumbbells', tracking_mode: 'weighted' },
+  { name: 'Barbell Row', muscle_group: 'Back', equipment: 'Barbell', tracking_mode: 'weighted' },
+  { name: 'Back Squat', muscle_group: 'Legs', equipment: 'Barbell', tracking_mode: 'weighted' },
+  { name: 'Romanian Deadlift', muscle_group: 'Hamstrings', equipment: 'Barbell', tracking_mode: 'weighted' },
+  { name: 'Push-ups', muscle_group: 'Chest / Triceps', equipment: 'Bodyweight', tracking_mode: 'reps' },
+  { name: 'Pull-ups', muscle_group: 'Back / Biceps', equipment: 'Pull-up bar', tracking_mode: 'reps' },
+  { name: 'Plank', muscle_group: 'Core', equipment: 'Bodyweight', tracking_mode: 'timed' },
+  { name: 'Cycling', muscle_group: 'Legs / Cardio', equipment: 'Bike', tracking_mode: 'timed' },
 ];
 
 let databasePromise;
@@ -195,6 +211,20 @@ export async function initializeDatabase() {
     });
   }
 
+  if (currentVersion < 5) {
+    await db.withTransactionAsync(async () => {
+      await addColumnIfMissing(db, 'exercises', 'tracking_mode', "TEXT NOT NULL DEFAULT 'weighted'");
+      await addColumnIfMissing(db, 'sets', 'duration_seconds', 'INTEGER');
+      await addColumnIfMissing(db, 'sets', 'distance_m', 'REAL');
+
+      await db.execAsync(`
+        CREATE INDEX IF NOT EXISTS idx_exercises_tracking_mode ON exercises(tracking_mode);
+        CREATE INDEX IF NOT EXISTS idx_sets_duration_seconds ON sets(duration_seconds);
+        PRAGMA user_version = 5;
+      `);
+    });
+  }
+
   const savedUnit = await AsyncStorage.getItem(PREFERENCE_UNIT_KEY);
   if (!savedUnit) {
     await AsyncStorage.setItem(PREFERENCE_UNIT_KEY, 'kg');
@@ -213,13 +243,13 @@ async function ensureStarterExercises(db) {
   for (const exercise of STARTER_EXERCISES) {
     await db.runAsync(
       `
-        INSERT INTO exercises (name, muscle_group, equipment, is_custom)
-        SELECT ?, ?, ?, 0
+        INSERT INTO exercises (name, muscle_group, equipment, tracking_mode, is_custom)
+        SELECT ?, ?, ?, ?, 0
         WHERE NOT EXISTS (
           SELECT 1 FROM exercises WHERE name = ?
         );
       `,
-      [exercise.name, exercise.muscle_group, exercise.equipment, exercise.name],
+      [exercise.name, exercise.muscle_group, exercise.equipment, exercise.tracking_mode, exercise.name],
     );
   }
 }
@@ -266,4 +296,5 @@ export async function setDefaultRestSeconds(seconds) {
 export const schemaNotes = {
   version: SCHEMA_VERSION,
   weightStorage: 'Weights are stored canonically as kilograms in sets.weight_kg. Unit preference only changes display/input conversion.',
+  trackingModes: 'exercises.tracking_mode is weighted | reps | timed (default weighted). sets.duration_seconds stores timed records; the legacy sets.distance_m column is retained for existing data but timed sets only save duration. Existing exercises and workouts default to weighted so current history keeps displaying correctly.',
 };

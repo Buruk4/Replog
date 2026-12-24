@@ -2,7 +2,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Button } from '../components/Button';
-import { colors, radius, spacing, typography } from '../constants/theme';
+import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
 import { EXERCISE_FILTERS, matchesExerciseMuscleFilter } from '../constants/exerciseFilters';
 import { OverflowMenu } from '../components/OverflowMenu';
 import {
@@ -41,6 +41,7 @@ export function ActiveWorkoutScreen({ onBack }) {
   const [restTargetAt, setRestTargetAt] = useState(null);
   const [restRemaining, setRestRemaining] = useState(0);
   const [restPaused, setRestPaused] = useState(false);
+  const [setTimers, setSetTimers] = useState({});
 
   const refreshWorkout = useCallback(async (workoutId) => {
     const nextWorkout = await loadWorkout(workoutId);
@@ -333,6 +334,131 @@ export function ActiveWorkoutScreen({ onBack }) {
     setRestTargetAt(null);
   }
 
+  function getSetElapsedSeconds(setId) {
+    const timer = setTimers[setId];
+    if (!timer) {
+      return 0;
+    }
+    if (timer.running) {
+      return (timer.pausedElapsed || 0) / 1000 + (Date.now() - timer.startTime) / 1000;
+    }
+    return (timer.pausedElapsed || 0) / 1000;
+  }
+
+  function isSetTimerRunning(setId) {
+    return Boolean(setTimers[setId]?.running);
+  }
+
+  async function startSetTimer(setId) {
+    setSetTimers((prev) => ({
+      ...prev,
+      [setId]: { startTime: Date.now(), pausedElapsed: 0, running: true },
+    }));
+  }
+
+  async function pauseSetTimer(setId) {
+    const timer = setTimers[setId];
+    if (!timer?.running) {
+      return;
+    }
+    setSetTimers((prev) => {
+      const current = prev[setId];
+      if (!current) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [setId]: {
+          ...current,
+          running: false,
+          pausedElapsed: (current.pausedElapsed || 0) + (Date.now() - current.startTime),
+        },
+      };
+    });
+  }
+
+  async function resumeSetTimer(setId) {
+    const timer = setTimers[setId];
+    if (!timer || timer.running) {
+      return;
+    }
+    setSetTimers((prev) => ({
+      ...prev,
+      [setId]: { ...timer, startTime: Date.now(), running: true },
+    }));
+  }
+
+  async function stopSetTimer(setId) {
+    setSetTimers((prev) => {
+      const current = prev[setId];
+      if (!current) {
+        return prev;
+      }
+      if (!current.running) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [setId]: {
+          ...current,
+          running: false,
+          pausedElapsed: (current.pausedElapsed || 0) + (Date.now() - current.startTime),
+        },
+      };
+    });
+  }
+
+  async function handleFinishTimedSet(set) {
+    if (!workout?.session?.id) {
+      return;
+    }
+
+    const elapsedSeconds = Math.max(
+      0,
+      Math.ceil(getSetElapsedSeconds(set.id)),
+    );
+
+    stopSetTimer(set.id);
+
+    setSavingId(set.id);
+    try {
+      await updateSetValues(set.id, {
+        weightKg: '0',
+        reps: '0',
+        durationSeconds: String(elapsedSeconds),
+      });
+      await setSetCompleted(set.id, true);
+      if (!set.completed) {
+        startRestTimer();
+      }
+      await refreshWorkout(workout.session.id);
+    } catch (nextError) {
+      setError(nextError);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function handleSaveTimedSetValues(setId, values) {
+    if (!workout?.session?.id) {
+      return;
+    }
+
+    setSavingId(setId);
+    try {
+      await updateSetValues(setId, {
+        weightKg: '0',
+        reps: '0',
+        ...values,
+      });
+      await refreshWorkout(workout.session.id);
+    } catch (nextError) {
+      setError(nextError);
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   if (status === 'loading') {
     return (
       <View style={styles.stateCard}>
@@ -443,6 +569,12 @@ export function ActiveWorkoutScreen({ onBack }) {
             onMoveExercise={handleMoveExercise}
             onSaveNotes={handleSaveExerciseNotes}
             savingId={savingId}
+            onFinishTimedSet={handleFinishTimedSet}
+            onSaveTimedSetValues={handleSaveTimedSetValues}
+            setTimers={setTimers}
+            startSetTimer={startSetTimer}
+            pauseSetTimer={pauseSetTimer}
+            resumeSetTimer={resumeSetTimer}
           />
         ))
       ) : (
@@ -621,13 +753,37 @@ function SessionNotes({ notes, onSave }) {
   );
 }
 
-function ExerciseCard({ exercise, compact, onAddSet, onSaveSet, onToggleSet, onDeleteSet, onDuplicateSet, onRemoveExercise, onMoveExercise, onSaveNotes, savingId }) {
+function ExerciseCard({
+  exercise,
+  compact,
+  onAddSet,
+  onSaveSet,
+  onToggleSet,
+  onDeleteSet,
+  onDuplicateSet,
+  onRemoveExercise,
+  onMoveExercise,
+  onSaveNotes,
+  savingId,
+  onFinishTimedSet,
+  onSaveTimedSetValues,
+  setTimers,
+  startSetTimer,
+  pauseSetTimer,
+  resumeSetTimer,
+}) {
+  const mode = exercise.tracking_mode || 'weighted';
+  const modeInfo = trackingModeStyle[mode];
+
   return (
-    <View style={styles.exerciseCard}>
+    <View style={[styles.exerciseCard, modeInfo && { borderLeftWidth: 4, borderLeftColor: modeInfo.color }]}>
       <View style={styles.rowBetween}>
         <View style={styles.flex}>
           <View style={styles.inlineWrap}>
             <Text style={styles.exerciseTitle}>{exercise.name}</Text>
+            <View style={[styles.modeBadge, { backgroundColor: modeInfo.background }]}>
+              <Text style={[styles.modeBadgeText, { color: modeInfo.color }]}>{mode.charAt(0).toUpperCase() + mode.slice(1)}</Text>
+            </View>
             <Text style={styles.muscleBadge}>{exercise.muscle_group}</Text>
           </View>
           <Text style={styles.cardSubtle}>Last time: {exercise.last}</Text>
@@ -648,33 +804,69 @@ function ExerciseCard({ exercise, compact, onAddSet, onSaveSet, onToggleSet, onD
       />
 
       <View style={styles.targetBox}>
-        <MaterialIcons name="bolt" size={18} color={colors.primary} />
+        <MaterialIcons name={mode === 'timed' ? 'timer' : 'bolt'} size={18} color={colors.primary} />
         <Text style={styles.targetText}>
           <Text style={styles.targetStrong}>Saved locally. </Text>
-          Update weight and reps, then tap check to persist a completed set.
+          {mode === 'weighted'
+            ? 'Update weight and reps, then tap check to persist a completed set.'
+            : mode === 'reps'
+              ? 'Update reps, then tap check to persist a completed set.'
+              : 'Start the timer, then finish to save the duration.'}
         </Text>
       </View>
 
-      <View style={styles.tableHeader}>
-        <Text style={[styles.tableHead, styles.setColumn]}>SET</Text>
-        <Text style={[styles.tableHead, compact ? styles.prevColumnCompact : styles.prevColumn]}>PREV</Text>
-        <Text style={[styles.tableHead, compact ? styles.inputColumnCompact : styles.inputColumn]}>KG</Text>
-        <Text style={[styles.tableHead, compact ? styles.repsColumnCompact : styles.repsColumn]}>REPS</Text>
-        <Text style={[styles.tableHead, styles.checkColumn]}>ACTIONS</Text>
-      </View>
+      {mode === 'timed' ? (
+        <View style={[styles.tableHeader, styles.timedHeader]}>
+          <Text style={[styles.tableHead, styles.setColumn]}>SET</Text>
+          <Text style={[styles.tableHead, styles.timedHeadInput]}>DURATION</Text>
+          <Text style={[styles.tableHead, styles.timedHeadActions]}>MORE</Text>
+        </View>
+      ) : (
+        <View style={styles.tableHeader}>
+          <Text style={[styles.tableHead, styles.setColumn]}>SET</Text>
+          <Text style={[styles.tableHead, compact ? styles.prevColumnCompact : styles.prevColumn]}>PREV</Text>
+          {mode !== 'reps' && (
+            <Text style={[styles.tableHead, compact ? styles.inputColumnCompact : styles.inputColumn]}>KG</Text>
+          )}
+          <Text style={[styles.tableHead, compact ? styles.repsColumnCompact : styles.repsColumn]}>REPS</Text>
+          <Text style={[styles.tableHead, styles.checkColumn]}>ACTIONS</Text>
+        </View>
+      )}
 
-      {exercise.sets.map((set) => (
-        <SetRow
-          key={set.id}
-          set={set}
-          onSave={onSaveSet}
-          onToggle={onToggleSet}
-          onDelete={onDeleteSet}
-          onDuplicate={onDuplicateSet}
-          saving={savingId === set.id}
-          compact={compact}
-        />
-      ))}
+      {exercise.sets.map((set) => {
+        if (mode === 'timed') {
+          return (
+            <TimedSetRow
+              key={set.id}
+              set={set}
+              exercise={exercise}
+              onSave={onSaveTimedSetValues}
+              onFinish={onFinishTimedSet}
+              onDelete={onDeleteSet}
+              onDuplicate={onDuplicateSet}
+              saving={savingId === set.id}
+              compact={compact}
+              setTimers={setTimers}
+              startSetTimer={startSetTimer}
+              pauseSetTimer={pauseSetTimer}
+              resumeSetTimer={resumeSetTimer}
+            />
+          );
+        }
+        return (
+          <SetRow
+            key={set.id}
+            set={set}
+            mode={mode}
+            onSave={onSaveSet}
+            onToggle={onToggleSet}
+            onDelete={onDeleteSet}
+            onDuplicate={onDuplicateSet}
+            saving={savingId === set.id}
+            compact={compact}
+          />
+        );
+      })}
 
       <View style={styles.cardActions}>
         <Button
@@ -709,7 +901,7 @@ function ExerciseNotes({ notes, onSave }) {
   );
 }
 
-function SetRow({ set, onSave, onToggle, onDelete, onDuplicate, saving, compact }) {
+function SetRow({ set, mode, onSave, onToggle, onDelete, onDuplicate, saving, compact }) {
   const [weight, setWeight] = useState(formatWeight(set.weight_kg));
   const [reps, setReps] = useState(String(set.reps || 0));
 
@@ -728,14 +920,16 @@ function SetRow({ set, onSave, onToggle, onDelete, onDuplicate, saving, compact 
         </View>
       </View>
       <Text style={[styles.previousText, compact ? styles.prevColumnCompact : styles.prevColumn]}>-</Text>
-      <TextInput
-      style={[styles.input, compact ? styles.inputColumnCompact : styles.inputColumn]}
-        value={weight}
-        onChangeText={setWeight}
-        onEndEditing={() => onSave(set.id, values)}
-        keyboardType="decimal-pad"
-        placeholderTextColor={colors.outline}
-      />
+      {mode !== 'reps' && (
+        <TextInput
+          style={[styles.input, compact ? styles.inputColumnCompact : styles.inputColumn]}
+          value={weight}
+          onChangeText={setWeight}
+          onEndEditing={() => onSave(set.id, values)}
+          keyboardType="decimal-pad"
+          placeholderTextColor={colors.outline}
+        />
+      )}
       <TextInput
         style={[styles.input, compact ? styles.repsColumnCompact : styles.repsColumn]}
         value={reps}
@@ -772,6 +966,195 @@ function SetRow({ set, onSave, onToggle, onDelete, onDuplicate, saving, compact 
       </View>
     </View>
   );
+}
+
+function TimedSetRow({
+  set,
+  exercise,
+  onSave,
+  onFinish,
+  onDelete,
+  onDuplicate,
+  saving,
+  compact,
+  setTimers,
+  startSetTimer,
+  pauseSetTimer,
+  resumeSetTimer,
+}) {
+  const [durationInput, setDurationInput] = useState(
+    Number(set.duration_seconds || 0) > 0 ? formatDuration(set.duration_seconds) : '',
+  );
+
+  const mode = exercise.tracking_mode || 'weighted';
+  const modeInfo = trackingModeStyle[mode];
+
+  const timer = setTimers?.[set.id];
+  const running = Boolean(timer?.running);
+  const liveElapsed = timer
+    ? Math.floor(
+      ((timer.pausedElapsed || 0) +
+        (timer.running ? Date.now() - timer.startTime : 0)) / 1000,
+    )
+    : 0;
+  const elapsed = set.completed ? Number(set.duration_seconds || 0) : Math.max(0, liveElapsed);
+  const timerLabel = running || elapsed > 0 ? formatDuration(elapsed) : '--:--';
+
+  const durationSeconds = () => {
+    const parsed = parseDurationInput(durationInput);
+    return Number.isFinite(parsed) ? Math.max(0, parsed) : null;
+  };
+
+  async function handleStart() {
+    await startSetTimer(set.id);
+  }
+
+  async function handleFinish() {
+    await onFinish(set);
+  }
+
+  const isCompleted = Boolean(set.completed);
+
+  return (
+    <View style={[styles.timedSetRow, isCompleted && styles.setRowDone]}>
+      <View style={styles.timedTopRow}>
+        <View style={styles.setColumn}>
+          <View style={[styles.setNumber, isCompleted && styles.setNumberDone]}>
+            <Text style={[styles.setNumberText, isCompleted && styles.setNumberTextDone]}>{set.set_number}</Text>
+          </View>
+        </View>
+        <TextInput
+          style={[styles.input, styles.timedInput]}
+          value={durationInput}
+          onChangeText={setDurationInput}
+          onEndEditing={async () => {
+            const seconds = durationSeconds();
+            if (seconds === null) {
+              return;
+            }
+            await onSave(set.id, { durationSeconds: String(seconds) });
+          }}
+          keyboardType="number-pad"
+          placeholder="2:00"
+          placeholderTextColor={colors.outline}
+          editable={!isCompleted && !running}
+        />
+        <View style={styles.timedActions}>
+          {isCompleted ? (
+            <Pressable style={styles.timedCheckDone} disabled accessibilityRole="button" accessibilityLabel={`Set ${set.set_number} completed`}>
+              <MaterialIcons name="check" size={20} color={colors.onPrimary} />
+            </Pressable>
+          ) : (
+            <OverflowMenu
+              accessibilityLabel={`Set ${set.set_number} options`}
+              style={styles.timedOverflowTrigger}
+              disabled={Boolean(saving)}
+              options={[
+                { label: 'Duplicate set', icon: 'content-copy', disabled: Boolean(saving), onPress: () => onDuplicate(set) },
+                { label: 'Delete set', icon: 'delete-outline', destructive: true, disabled: Boolean(saving), onPress: () => onDelete(set) },
+              ]}
+            />
+          )}
+        </View>
+      </View>
+
+      <View style={styles.timedTimerRow}>
+        <View style={styles.timerDisplay}>
+          <MaterialIcons name="timer" size={15} color={isCompleted ? colors.primary : modeInfo.color} />
+          <Text style={[styles.timerValue, { color: isCompleted ? colors.primary : modeInfo.color }]}>{timerLabel}</Text>
+        </View>
+        {isCompleted ? (
+          <Text style={styles.timerDoneText}>Completed</Text>
+        ) : (
+          <View style={styles.timerControls}>
+            {running ? (
+              <>
+                <Button
+                  variant="ghost"
+                  title="Pause"
+                  icon="pause"
+                  iconSize={15}
+                  onPress={() => pauseSetTimer(set.id)}
+                  disabled={Boolean(saving)}
+                  style={styles.timerButton}
+                  textStyle={styles.timerButtonText}
+                />
+                <Button
+                  variant="ghost"
+                  title="Finish"
+                  icon="stop"
+                  iconSize={15}
+                  onPress={handleFinish}
+                  disabled={Boolean(saving)}
+                  style={styles.timerButton}
+                  textStyle={styles.timerButtonText}
+                />
+              </>
+            ) : elapsed > 0 ? (
+              <>
+                <Button
+                  variant="ghost"
+                  title="Resume"
+                  icon="play-arrow"
+                  iconSize={15}
+                  onPress={() => resumeSetTimer(set.id)}
+                  disabled={Boolean(saving)}
+                  style={styles.timerButton}
+                  textStyle={styles.timerButtonText}
+                />
+                <Button
+                  variant="ghost"
+                  title="Finish"
+                  icon="stop"
+                  iconSize={15}
+                  onPress={handleFinish}
+                  disabled={Boolean(saving)}
+                  style={styles.timerButton}
+                  textStyle={styles.timerButtonText}
+                />
+              </>
+            ) : (
+              <Button
+                variant="ghost"
+                title="Start"
+                icon="play-arrow"
+                iconSize={15}
+                onPress={handleStart}
+                disabled={Boolean(saving)}
+                style={styles.timerButton}
+                textStyle={styles.timerButtonText}
+              />
+            )}
+          </View>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function parseDurationInput(value) {
+  const clean = String(value ?? '').trim();
+  if (!clean) {
+    return null;
+  }
+  const parts = clean.split(':');
+  if (parts.length === 2) {
+    const minutes = Number.parseInt(parts[0], 10);
+    const seconds = Number.parseInt(parts[1], 10);
+    if (!Number.isFinite(minutes) || !Number.isFinite(seconds) || seconds < 0 || seconds > 59) {
+      return null;
+    }
+    return minutes * 60 + seconds;
+  }
+  const parsed = Number(clean);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function formatDuration(totalSeconds) {
+  const total = Math.max(0, Math.round(Number(totalSeconds || 0)));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
 function formatElapsed(startedAt, tick) {
@@ -970,6 +1353,9 @@ const styles = StyleSheet.create({
   targetStrong: { color: colors.primary, fontWeight: '700' },
   tableHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   tableHead: { ...typography.label, color: colors.onSurfaceVariant, textTransform: 'uppercase' },
+  timedHeader: { gap: 6, paddingHorizontal: 6 },
+  timedHeadInput: { flex: 1, textAlign: 'center' },
+  timedHeadActions: { width: 40, textAlign: 'right' },
   setRow: {
     minHeight: 56,
     flexDirection: 'row',
@@ -988,6 +1374,64 @@ const styles = StyleSheet.create({
   repsColumn: { width: 52 },
   repsColumnCompact: { width: 44 },
   checkColumn: { width: 92, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 },
+  modeBadge: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    marginLeft: spacing.sm,
+  },
+  modeBadgeText: {
+    ...typography.label,
+    fontSize: 10,
+    textTransform: 'uppercase',
+  },
+  timedSetRow: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+    padding: 6,
+    gap: 6,
+  },
+  timedTopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  timedInput: { flex: 1, minWidth: 0, height: 40 },
+  timedActions: { width: 40, alignItems: 'center', justifyContent: 'center' },
+  timedOverflowTrigger: { width: 40, height: 40, backgroundColor: 'transparent' },
+  timedCheckDone: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+  },
+  timedTimerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingTop: 6,
+    paddingHorizontal: 2,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  timerDisplay: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  timerValue: { ...typography.metricSmall, color: colors.onSurface, fontSize: 17, lineHeight: 22 },
+  timerDoneText: {
+    ...typography.label,
+    fontSize: 10,
+    color: colors.primary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  timerControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 2,
+    flexShrink: 1,
+    flexWrap: 'wrap',
+  },
+  timerButton: { minHeight: 34, paddingHorizontal: spacing.sm, gap: 4 },
+  timerButtonText: { ...typography.label, fontSize: 11, lineHeight: 14 },
   setNumber: {
     width: 28,
     height: 28,
@@ -1081,6 +1525,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
   },
+  favoriteButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   exerciseOptionDetails: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   exerciseOptionName: { ...typography.title, color: colors.onSurface },
   exerciseOptionMeta: { ...typography.caption, color: colors.onSurfaceVariant, marginTop: 2 },

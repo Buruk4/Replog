@@ -1,4 +1,9 @@
-import { getDatabase, getDefaultRestSeconds, getWeightUnitPreference } from '../db/database';
+import {
+  getDatabase,
+  getDefaultRestSeconds,
+  getWeightUnitPreference,
+  EXERCISE_TRACKING_MODES,
+} from '../db/database';
 
 export async function findOrCreateActiveWorkout() {
   const db = await getDatabase();
@@ -41,7 +46,8 @@ export async function loadWorkout(workoutId) {
         exercises.id AS exercise_id,
         exercises.name,
         exercises.muscle_group,
-        exercises.equipment
+        exercises.equipment,
+        exercises.tracking_mode
       FROM workout_exercises
       JOIN exercises ON exercises.id = workout_exercises.exercise_id
       WHERE workout_exercises.workout_id = ?
@@ -187,14 +193,113 @@ export async function duplicateSet(setId) {
 
 export async function updateSetValues(setId, values) {
   const db = await getDatabase();
-  const weightKg = validateWeight(values.weightKg);
-  const reps = validateReps(values.reps);
-  await assertSetExists(db, setId);
+  const set = await assertSetExists(db, setId);
+  const workoutExercise = await db.getFirstAsync(
+    `
+      SELECT exercises.tracking_mode
+      FROM workout_exercises
+      JOIN exercises ON exercises.id = workout_exercises.exercise_id
+      WHERE workout_exercises.id = ?;
+    `,
+    [set.workout_exercise_id],
+  );
+  const trackingMode = workoutExercise?.tracking_mode || 'weighted';
+
+  let weightKg = 0;
+  let reps = 0;
+  let durationSeconds = null;
+  let distanceM = null;
+
+  if (trackingMode === 'weighted') {
+    weightKg = validateWeight(values.weightKg);
+    reps = validateReps(values.reps);
+  } else if (trackingMode === 'reps') {
+    reps = validateReps(values.reps);
+  } else {
+    durationSeconds = validateDurationSeconds(values.durationSeconds);
+  }
 
   return db.runAsync(
-    'UPDATE sets SET weight_kg = ?, reps = ?, updated_at = ? WHERE id = ?;',
-    [weightKg, reps, new Date().toISOString(), setId],
+    `
+      UPDATE sets
+      SET weight_kg = ?, reps = ?, duration_seconds = ?, distance_m = ?, updated_at = ?
+      WHERE id = ?;
+    `,
+    [weightKg, reps, durationSeconds, distanceM, new Date().toISOString(), setId],
   );
+}
+
+export async function updateCompletedWorkoutSets(workoutId, updates) {
+  const db = await getDatabase();
+  await assertWorkoutExists(db, workoutId, true);
+
+  if (!Array.isArray(updates)) {
+    throw new Error('Workout set updates are invalid.');
+  }
+
+  const normalizedUpdates = updates.map((update) => ({
+    setId: update.setId,
+    weightKg: update.weightKg,
+    reps: update.reps,
+    durationSeconds: update.durationSeconds,
+  }));
+  const setIds = normalizedUpdates.map((update) => update.setId);
+
+  if (new Set(setIds).size !== setIds.length) {
+    throw new Error('A workout set was included more than once.');
+  }
+
+  const setRows = await db.getAllAsync(
+    `
+      SELECT
+        sets.id,
+        sets.workout_exercise_id,
+        exercises.tracking_mode
+      FROM sets
+      JOIN workout_exercises ON workout_exercises.id = sets.workout_exercise_id
+      JOIN exercises ON exercises.id = workout_exercises.exercise_id
+      WHERE workout_exercises.workout_id = ?;
+    `,
+    [workoutId],
+  );
+  const setById = new Map(setRows.map((row) => [row.id, row]));
+
+  for (const update of normalizedUpdates) {
+    const row = setById.get(update.setId);
+    if (!row) {
+      throw new Error('A workout set was not found.');
+    }
+  }
+
+  await db.withTransactionAsync(async () => {
+    const now = new Date().toISOString();
+    for (const update of normalizedUpdates) {
+      const row = setById.get(update.setId);
+      const trackingMode = row.tracking_mode || 'weighted';
+      let weightKg = 0;
+      let reps = 0;
+      let durationSeconds = null;
+      let distanceM = null;
+
+      if (trackingMode === 'weighted') {
+        weightKg = validateWeight(update.weightKg);
+        reps = validateReps(update.reps);
+      } else if (trackingMode === 'reps') {
+        reps = validateReps(update.reps);
+      } else {
+        durationSeconds = validateDurationSeconds(update.durationSeconds);
+      }
+
+      await db.runAsync(
+        `
+          UPDATE sets
+          SET weight_kg = ?, reps = ?, duration_seconds = ?, distance_m = ?, updated_at = ?
+          WHERE id = ?;
+        `,
+        [weightKg, reps, durationSeconds, distanceM, now, update.setId],
+      );
+    }
+  });
 }
 
 export async function setSetCompleted(setId, completed) {
@@ -425,10 +530,13 @@ export async function getHistorySummary() {
         workout_exercises.workout_id,
         workout_exercises.notes,
         exercises.name,
+        exercises.tracking_mode,
         sets.id AS set_id,
         sets.set_number,
         sets.weight_kg,
         sets.reps,
+        sets.duration_seconds,
+        sets.distance_m,
         sets.completed
       FROM workout_exercises
       JOIN workout_sessions ON workout_sessions.id = workout_exercises.workout_id
@@ -450,6 +558,7 @@ export async function getHistorySummary() {
         workout_id: row.workout_id,
         notes: row.notes,
         name: row.name,
+        tracking_mode: row.tracking_mode,
         sets: [],
       });
     }
@@ -460,6 +569,9 @@ export async function getHistorySummary() {
         set_number: row.set_number,
         weight_kg: row.weight_kg,
         reps: row.reps,
+        duration_seconds: row.duration_seconds,
+        distance_m: row.distance_m,
+        tracking_mode: row.tracking_mode,
         completed: row.completed,
       });
     }
@@ -512,10 +624,13 @@ export async function getProgressSummary(range = '3M', exerciseId = null) {
         exercises.id,
         exercises.name,
         exercises.muscle_group,
+        exercises.tracking_mode,
         COUNT(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN 1 END) AS completed_sets,
         COALESCE(SUM(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.weight_kg * sets.reps ELSE 0 END), 0) AS volume_kg,
         COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.weight_kg END), 0) AS best_weight_kg,
-        COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.reps END), 0) AS best_reps
+        COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.reps END), 0) AS best_reps,
+        COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.duration_seconds END), 0) AS best_duration_seconds,
+        COALESCE(SUM(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.duration_seconds ELSE 0 END), 0) AS total_duration_seconds
       FROM exercises
       LEFT JOIN workout_exercises ON workout_exercises.exercise_id = exercises.id
       LEFT JOIN workout_sessions ON workout_sessions.id = workout_exercises.workout_id
@@ -554,6 +669,8 @@ export async function getProgressSummary(range = '3M', exerciseId = null) {
             workout_sessions.id AS workout_id,
             workout_sessions.finished_at,
             MAX(sets.weight_kg) AS best_weight_kg,
+            MAX(sets.duration_seconds) AS best_duration_seconds,
+            MAX(sets.distance_m) AS best_distance_m,
             COALESCE(SUM(sets.weight_kg * sets.reps), 0) AS volume_kg
           FROM sets
           JOIN workout_exercises ON workout_exercises.id = sets.workout_exercise_id
@@ -594,11 +711,13 @@ export async function getExerciseLibrarySummary() {
         exercises.name,
         exercises.muscle_group,
         exercises.equipment,
+        exercises.tracking_mode,
         exercises.is_custom,
         exercises.favorite_at,
         COUNT(DISTINCT workout_exercises.workout_id) AS workout_count,
         COUNT(CASE WHEN sets.completed = 1 THEN 1 END) AS completed_sets,
-        COALESCE(MAX(CASE WHEN sets.completed = 1 THEN sets.weight_kg END), 0) AS best_weight_kg
+        COALESCE(MAX(CASE WHEN sets.completed = 1 THEN sets.weight_kg END), 0) AS best_weight_kg,
+        COALESCE(MAX(CASE WHEN sets.completed = 1 THEN sets.duration_seconds END), 0) AS best_duration_seconds
       FROM exercises
       LEFT JOIN workout_exercises ON workout_exercises.exercise_id = exercises.id
       LEFT JOIN sets ON sets.workout_exercise_id = workout_exercises.id
@@ -614,11 +733,14 @@ export async function addExerciseToActiveWorkout(exerciseId) {
   return addExerciseToWorkout(session.id, exerciseId);
 }
 
-export async function createCustomExercise({ name, muscleGroup, equipment }) {
+export async function createCustomExercise({ name, muscleGroup, equipment, trackingMode }) {
   const db = await getDatabase();
   const cleanName = String(name || '').trim();
   const cleanMuscle = String(muscleGroup || '').trim() || 'Custom';
   const cleanEquipment = String(equipment || '').trim() || null;
+  const cleanTrackingMode = trackingMode && Object.values(EXERCISE_TRACKING_MODES).includes(trackingMode)
+    ? trackingMode
+    : 'weighted';
 
   if (!cleanName) {
     throw new Error('Exercise name is required.');
@@ -637,24 +759,23 @@ export async function createCustomExercise({ name, muscleGroup, equipment }) {
   }
 
   const result = await db.runAsync(
-    'INSERT INTO exercises (name, muscle_group, equipment, is_custom) VALUES (?, ?, ?, 1);',
-    [cleanName, cleanMuscle, cleanEquipment],
+    'INSERT INTO exercises (name, muscle_group, equipment, tracking_mode, is_custom) VALUES (?, ?, ?, ?, 1);',
+    [cleanName, cleanMuscle, cleanEquipment, cleanTrackingMode],
   );
 
   return db.getFirstAsync('SELECT * FROM exercises WHERE id = ?;', [result.lastInsertRowId]);
 }
 
-export async function updateCustomExercise(exerciseId, { name, muscleGroup, equipment }) {
+export async function updateExercise(exerciseId, { name, muscleGroup, equipment, trackingMode }) {
   const db = await getDatabase();
   const exercise = await assertExerciseExists(db, exerciseId);
-
-  if (!exercise.is_custom) {
-    throw new Error('Starter exercises cannot be edited.');
-  }
 
   const cleanName = String(name || '').trim();
   const cleanMuscle = String(muscleGroup || '').trim() || 'Custom';
   const cleanEquipment = String(equipment || '').trim() || null;
+  const cleanTrackingMode = trackingMode && Object.values(EXERCISE_TRACKING_MODES).includes(trackingMode)
+    ? trackingMode
+    : exercise.tracking_mode;
 
   if (!cleanName) {
     throw new Error('Exercise name is required.');
@@ -672,8 +793,8 @@ export async function updateCustomExercise(exerciseId, { name, muscleGroup, equi
   }
 
   await db.runAsync(
-    'UPDATE exercises SET name = ?, muscle_group = ?, equipment = ? WHERE id = ?;',
-    [cleanName, cleanMuscle, cleanEquipment, exerciseId],
+    'UPDATE exercises SET name = ?, muscle_group = ?, equipment = ?, tracking_mode = ? WHERE id = ?;',
+    [cleanName, cleanMuscle, cleanEquipment, cleanTrackingMode, exerciseId],
   );
 
   return db.getFirstAsync('SELECT * FROM exercises WHERE id = ?;', [exerciseId]);
@@ -1040,6 +1161,40 @@ function validateReps(value) {
   }
 
   return parsed;
+}
+
+function validateDurationSeconds(value) {
+  const clean = String(value ?? '').trim();
+  if (!clean) {
+    throw new Error('Duration is required.');
+  }
+  const seconds = parseDuration(clean);
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    throw new Error('Duration must be a positive number of seconds.');
+  }
+  if (seconds > 86400) {
+    throw new Error('Duration looks unusually high. Check the value before saving.');
+  }
+  return seconds;
+}
+
+function parseDuration(value) {
+  const clean = String(value ?? '').trim();
+  if (!clean) {
+    return NaN;
+  }
+  // Accept plain seconds ("90") or mm:ss ("2:30").
+  const parts = clean.split(':');
+  if (parts.length === 2) {
+    const minutes = Number.parseInt(parts[0], 10);
+    const seconds = Number.parseInt(parts[1], 10);
+    if (!Number.isFinite(minutes) || !Number.isFinite(seconds) || seconds < 0 || seconds > 59) {
+      return NaN;
+    }
+    return minutes * 60 + seconds;
+  }
+  const parsed = Number(clean);
+  return Number.isFinite(parsed) ? parsed : NaN;
 }
 
 async function assertWorkoutExists(db, workoutId, shouldBeFinished) {

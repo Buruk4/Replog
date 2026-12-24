@@ -13,6 +13,7 @@ export function OverflowMenu({ options, accessibilityLabel = 'More options', sty
   const { width, height } = useWindowDimensions();
   const menuWidth = Math.min(MENU_WIDTH, width - spacing.lg);
   const menuHeight = options.length * ITEM_HEIGHT + spacing.sm;
+  const isDisabled = Boolean(disabled);
 
   function openMenu() {
     const anchor = triggerRef.current;
@@ -39,7 +40,7 @@ export function OverflowMenu({ options, accessibilityLabel = 'More options', sty
         ref={triggerRef}
         style={[styles.trigger, style]}
         onPress={openMenu}
-        disabled={disabled}
+        disabled={isDisabled}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         accessibilityState={{ expanded: visible }}
@@ -55,18 +56,20 @@ export function OverflowMenu({ options, accessibilityLabel = 'More options', sty
             accessibilityLabel="Close options"
           />
           <View style={[styles.menu, { left: position.left, top: position.top, width: menuWidth }]}>
-            {options.map((option) => (
-              <Pressable
-                key={option.label}
-                style={[styles.menuItem, option.disabled && styles.disabledItem]}
-                disabled={option.disabled}
-                onPress={() => {
-                  setVisible(false);
-                  option.onPress();
-                }}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: Boolean(option.disabled) }}
-              >
+            {options.map((option) => {
+              const optionDisabled = Boolean(option.disabled);
+              return (
+                <Pressable
+                  key={option.label}
+                  style={[styles.menuItem, optionDisabled && styles.disabledItem]}
+                  disabled={optionDisabled}
+                  onPress={() => {
+                    setVisible(false);
+                    option.onPress();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: optionDisabled }}
+                >
                 {option.icon ? (
                   <MaterialIcons
                     name={option.icon}
@@ -78,7 +81,8 @@ export function OverflowMenu({ options, accessibilityLabel = 'More options', sty
                   {option.label}
                 </Text>
               </Pressable>
-            ))}
+              );
+            })}
           </View>
         </View>
       </Modal>

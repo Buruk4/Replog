@@ -1,21 +1,45 @@
-import { MaterialIcons } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
-import { Button } from '../components/Button';
-import { colors, radius, spacing, typography } from '../constants/theme';
-import { OverflowMenu } from '../components/OverflowMenu';
-import { createTemplateFromWorkout, deleteCompletedWorkout, getHistorySummary, repeatWorkoutFromSession } from '../services/workoutService';
+import { MaterialIcons } from "@expo/vector-icons";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { Button } from "../components/Button";
+import {
+  colors,
+  radius,
+  spacing,
+  trackingModeStyle,
+  typography,
+} from "../constants/theme";
+import { OverflowMenu } from "../components/OverflowMenu";
+import {
+  createTemplateFromWorkout,
+  deleteCompletedWorkout,
+  getHistorySummary,
+  repeatWorkoutFromSession,
+  updateCompletedWorkoutSets,
+} from "../services/workoutService";
 
 export function HistoryScreen() {
-  const { width } = useWindowDimensions();
-  const compact = width < 380;
   const [sessions, setSessions] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [monthOffset, setMonthOffset] = useState(0);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState("");
+  const [editingSession, setEditingSession] = useState(null);
+  const [editValues, setEditValues] = useState({});
+  const [editError, setEditError] = useState("");
+  const [savingEdits, setSavingEdits] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -27,30 +51,81 @@ export function HistoryScreen() {
     };
   }, []);
 
-  const model = useMemo(() => buildHistoryModel(sessions || [], query, monthOffset), [sessions, query, monthOffset]);
+  const model = useMemo(
+    () => buildHistoryModel(sessions || [], query, monthOffset),
+    [sessions, query, monthOffset],
+  );
 
   async function refreshHistory() {
     setSessions(await getHistorySummary());
   }
 
+  function handleEditSession(session) {
+    setEditingSession(session);
+    setEditError("");
+    setEditValues(
+      Object.fromEntries(
+        session.exercises.flatMap((exercise) =>
+          exercise.sets.map((set) => [
+            set.id,
+            {
+              weightKg: formatWeight(set.weight_kg),
+              reps: String(set.reps),
+              durationSeconds: set.duration_seconds
+                ? formatDuration(set.duration_seconds)
+                : "",
+            },
+          ]),
+        ),
+      ),
+    );
+  }
+
+  async function handleSaveEdits() {
+    if (!editingSession) {
+      return;
+    }
+
+    const updates = editingSession.exercises.flatMap((exercise) =>
+      exercise.sets.map((set) => ({
+        setId: set.id,
+        ...editValues[set.id],
+      })),
+    );
+
+    setSavingEdits(true);
+    setEditError("");
+    try {
+      await updateCompletedWorkoutSets(editingSession.id, updates);
+      await refreshHistory();
+      setEditingSession(null);
+      setToast("Workout updated");
+      setTimeout(() => setToast(""), 2000);
+    } catch (error) {
+      setEditError(error.message);
+    } finally {
+      setSavingEdits(false);
+    }
+  }
+
   function handleDeleteSession(session) {
     Alert.alert(
-      'Delete completed workout?',
-      'This removes the completed workout, its exercise rows, and its sets from history and progress. This cannot be undone.',
+      "Delete completed workout?",
+      "This removes the completed workout, its exercise rows, and its sets from history and progress. This cannot be undone.",
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: "Cancel", style: "cancel" },
         {
-          text: 'Delete',
-          style: 'destructive',
+          text: "Delete",
+          style: "destructive",
           onPress: async () => {
             try {
               await deleteCompletedWorkout(session.id);
               await refreshHistory();
-              setToast('Workout deleted');
-              setTimeout(() => setToast(''), 2000);
+              setToast("Workout deleted");
+              setTimeout(() => setToast(""), 2000);
             } catch (error) {
               setToast(error.message);
-              setTimeout(() => setToast(''), 2400);
+              setTimeout(() => setToast(""), 2400);
             }
           },
         },
@@ -60,12 +135,15 @@ export function HistoryScreen() {
 
   async function handleSaveTemplate(session) {
     try {
-      await createTemplateFromWorkout(session.id, `${session.dateLabel} Template`);
-      setToast('Template saved');
-      setTimeout(() => setToast(''), 2000);
+      await createTemplateFromWorkout(
+        session.id,
+        `${session.dateLabel} Template`,
+      );
+      setToast("Template saved");
+      setTimeout(() => setToast(""), 2000);
     } catch (error) {
       setToast(error.message);
-      setTimeout(() => setToast(''), 2400);
+      setTimeout(() => setToast(""), 2400);
     }
   }
 
@@ -74,101 +152,108 @@ export function HistoryScreen() {
       <StateCard
         loading={!loadError}
         icon="history"
-        title={loadError ? 'History unavailable' : 'Loading history'}
-        body={loadError?.message || 'Reading local workout sessions.'}
+        title={loadError ? "History unavailable" : "Loading history"}
+        body={loadError?.message || "Reading local workout sessions."}
       />
     );
   }
 
   return (
     <View style={styles.stack}>
-      <View style={styles.monthBlock}>
-        <View style={styles.rowBetween}>
-          <Pressable
-            style={[styles.inline, styles.monthTrigger]}
-            onPress={() => setCalendarOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`Choose month, ${model.monthLabel}`}
-          >
-            <MaterialIcons name="calendar-month" size={20} color={colors.primary} />
-            <Text style={styles.monthTitle}>{model.monthLabel}</Text>
-            <MaterialIcons name="expand-more" size={18} color={colors.outline} />
-          </Pressable>
-          <Text style={styles.sessionBadge}>{model.monthSessions} sessions</Text>
-        </View>
-        <Text style={styles.subtle}>
-          {model.monthSessions} sessions completed this month - {formatWeight(model.monthVolume)} kg moved
+      <View style={styles.topRow}>
+        <Pressable
+          style={styles.monthTrigger}
+          onPress={() => setCalendarOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Choose month, ${model.monthLabel}`}
+        >
+          <MaterialIcons
+            name="calendar-month"
+            size={16}
+            color={colors.primary}
+          />
+          <Text style={styles.monthTitle}>{model.monthLabel}</Text>
+          <MaterialIcons name="expand-more" size={16} color={colors.outline} />
+        </Pressable>
+        <Text style={styles.sessionCount}>
+          {model.monthSessions}{" "}
+          {model.monthSessions === 1 ? "session" : "sessions"}
         </Text>
       </View>
 
-      <View style={styles.densityCard}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.sectionLabel}>Weekly Density</Text>
-          <Text style={styles.primaryLabel}>{model.weeklyAverage} avg / wk</Text>
-        </View>
-        <View style={styles.densityBars}>
-          {model.density.map((height, index) => (
+      <View style={styles.weekStrip}>
+        <Text style={styles.sectionLabel}>7-DAY</Text>
+        <View style={styles.weekBars}>
+          {model.weekActivity.map((height, index) => (
             <View
-              key={`${index}-${height}`}
+              key={index}
               style={[
-                styles.densityBar,
-                height > 0 && styles.densityBarActive,
-                { height: `${Math.max(18, height * 100)}%` },
+                styles.weekBar,
+                height > 0 && styles.weekBarActive,
+                { height: 4 + Math.round(height * 14) },
               ]}
             />
           ))}
         </View>
+        <Text style={styles.weekAverage}>{model.weeklyAverage} avg/wk</Text>
       </View>
 
       <View style={styles.searchBox}>
-        <MaterialIcons name="search" size={20} color={colors.outline} />
+        <MaterialIcons name="search" size={16} color={colors.outline} />
         <TextInput
           value={query}
           onChangeText={setQuery}
           style={styles.searchInput}
-          placeholder="Search workouts, exercises..."
+          placeholder="Search workouts"
           placeholderTextColor={colors.outline}
         />
-        <Pressable style={styles.searchClear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search">
-          <MaterialIcons name={query ? 'close' : 'tune'} size={18} color={colors.onSurfaceVariant} />
-        </Pressable>
-      </View>
-
-      <View style={styles.rowBetween}>
-        <Text style={styles.sectionLabel}>Logged Workouts</Text>
-        <Text style={styles.subtle}>Reverse Chronological</Text>
+        {query ? (
+          <Pressable
+            style={styles.searchClear}
+            onPress={() => setQuery("")}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+          >
+            <MaterialIcons
+              name="close"
+              size={15}
+              color={colors.onSurfaceVariant}
+            />
+          </Pressable>
+        ) : null}
       </View>
 
       {!model.filtered.length ? (
-        <StateCard icon="history" title="No logged workouts" body="Finish a workout and it will appear here." />
+        <StateCard
+          icon="history"
+          title="No logged workouts"
+          body="Finish a workout and it will appear here."
+        />
       ) : (
         model.filtered.map((session) => (
           <SessionCard
             key={session.id}
             session={session}
-            compact={compact}
             expanded={expandedId === session.id}
-            onToggleExpanded={() => setExpandedId(expandedId === session.id ? null : session.id)}
+            onToggleExpanded={() =>
+              setExpandedId(expandedId === session.id ? null : session.id)
+            }
             onRepeat={async () => {
               try {
                 await repeatWorkoutFromSession(session.id);
-                setToast('Workout repeated into active session');
-                setTimeout(() => setToast(''), 2000);
+                setToast("Workout repeated into active session");
+                setTimeout(() => setToast(""), 2000);
               } catch (error) {
                 setToast(error.message);
-                setTimeout(() => setToast(''), 2400);
+                setTimeout(() => setToast(""), 2400);
               }
             }}
+            onEdit={() => handleEditSession(session)}
             onDelete={() => handleDeleteSession(session)}
             onSaveTemplate={() => handleSaveTemplate(session)}
           />
         ))
       )}
-
-      <View style={styles.offlineStamp}>
-        <MaterialIcons name="cloud-done" size={16} color={colors.primary} />
-        <Text style={styles.subtle}>Synced locally on this device - Offline first SQLite storage</Text>
-      </View>
 
       {toast ? (
         <View style={styles.toast}>
@@ -177,7 +262,12 @@ export function HistoryScreen() {
         </View>
       ) : null}
 
-      <Modal visible={calendarOpen} transparent animationType="fade" onRequestClose={() => setCalendarOpen(false)}>
+      <Modal
+        visible={calendarOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCalendarOpen(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <Text style={styles.cardTitle}>Choose Month</Text>
@@ -199,7 +289,131 @@ export function HistoryScreen() {
                 style={styles.monthButton}
               />
             </View>
-            <Button title="Done" onPress={() => setCalendarOpen(false)} style={styles.doneButton} />
+            <Button
+              title="Done"
+              onPress={() => setCalendarOpen(false)}
+              style={styles.doneButton}
+            />
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={Boolean(editingSession)}
+        transparent
+        animationType="slide"
+        onRequestClose={() => !savingEdits && setEditingSession(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalSheet, styles.editModalSheet]}>
+            <View style={styles.editModalHeader}>
+              <View style={styles.flex}>
+                <Text style={styles.cardTitle}>Edit workout</Text>
+                <Text style={styles.subtle}>{editingSession?.dateLabel}</Text>
+              </View>
+              <Button
+                variant="icon"
+                icon="close"
+                accessibilityLabel="Close workout editor"
+                onPress={() => setEditingSession(null)}
+                disabled={savingEdits}
+                style={styles.closeEditorButton}
+              />
+            </View>
+            <ScrollView
+              style={styles.editScroll}
+              contentContainerStyle={styles.editScrollContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {editingSession?.exercises.map((exercise) => (
+                <View key={exercise.id} style={styles.editExercise}>
+                  <Text style={styles.editExerciseName}>{exercise.name}</Text>
+                  {exercise.sets.map((set) => {
+                    const mode = exercise.tracking_mode || "weighted";
+                    return (
+                      <View key={set.id} style={styles.editSetRow}>
+                        <Text style={styles.editSetNumber}>
+                          Set {set.set_number}
+                        </Text>
+                        {mode !== "reps" && mode !== "timed" ? (
+                          <TextInput
+                            style={styles.editInput}
+                            value={editValues[set.id]?.weightKg ?? ""}
+                            onChangeText={(weightKg) =>
+                              setEditValues((current) => ({
+                                ...current,
+                                [set.id]: { ...current[set.id], weightKg },
+                              }))
+                            }
+                            keyboardType="decimal-pad"
+                            editable={!savingEdits}
+                            accessibilityLabel={`Set ${set.set_number} weight in kilograms`}
+                            placeholder="kg"
+                            placeholderTextColor={colors.outline}
+                          />
+                        ) : null}
+                        {(mode === "reps" || mode === "weighted") && (
+                          <TextInput
+                            style={styles.editInput}
+                            value={editValues[set.id]?.reps ?? ""}
+                            onChangeText={(reps) =>
+                              setEditValues((current) => ({
+                                ...current,
+                                [set.id]: { ...current[set.id], reps },
+                              }))
+                            }
+                            keyboardType="number-pad"
+                            editable={!savingEdits}
+                            accessibilityLabel={`Set ${set.set_number} reps`}
+                            placeholder="reps"
+                            placeholderTextColor={colors.outline}
+                          />
+                        )}
+                        {mode === "timed" && (
+                          <>
+                            <TextInput
+                              style={styles.editInput}
+                              value={editValues[set.id]?.durationSeconds ?? ""}
+                              onChangeText={(durationSeconds) =>
+                                setEditValues((current) => ({
+                                  ...current,
+                                  [set.id]: {
+                                    ...current[set.id],
+                                    durationSeconds,
+                                  },
+                                }))
+                              }
+                              keyboardType="number-pad"
+                              editable={!savingEdits}
+                              accessibilityLabel={`Set ${set.set_number} duration in seconds`}
+                              placeholder="2:00 or seconds"
+                              placeholderTextColor={colors.outline}
+                            />
+                          </>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
+              {editingSession &&
+              !editingSession.exercises.some(
+                (exercise) => exercise.sets.length,
+              ) ? (
+                <Text style={styles.subtle}>
+                  This workout has no sets to edit.
+                </Text>
+              ) : null}
+            </ScrollView>
+            {editError ? (
+              <Text style={styles.editError}>{editError}</Text>
+            ) : null}
+            <Button
+              title={savingEdits ? "Saving..." : "Save changes"}
+              onPress={handleSaveEdits}
+              disabled={savingEdits}
+              style={styles.doneButton}
+            />
           </View>
         </View>
       </Modal>
@@ -207,108 +421,178 @@ export function HistoryScreen() {
   );
 }
 
-function SessionCard({ session, expanded, onToggleExpanded, onRepeat, onDelete, onSaveTemplate, compact }) {
+function SessionCard({
+  session,
+  expanded,
+  onToggleExpanded,
+  onRepeat,
+  onEdit,
+  onDelete,
+  onSaveTemplate,
+}) {
   return (
     <View style={styles.sessionCard}>
-      <View style={styles.rowBetween}>
+      <View style={styles.sessionHead}>
         <View style={styles.flex}>
-          <View style={styles.inline}>
-            <MaterialIcons name="timer" size={15} color={colors.primary} />
-            <Text style={styles.subtle}>{session.dateLabel}</Text>
-            <Text style={styles.subtle}>-</Text>
-            <Text style={styles.metricSmall}>{session.durationLabel}</Text>
-          </View>
-          <Text style={styles.cardTitle}>Logged Workout</Text>
+          <Text style={styles.sessionDate}>{session.dateLabel}</Text>
+          <Text style={styles.sessionMeta} numberOfLines={1}>
+            {session.durationLabel} · {session.set_count || 0} sets ·{" "}
+            {formatWeight(session.volume_kg)} kg
+          </Text>
         </View>
-        <View style={styles.cardHeaderActions}>
-          <Text style={styles.localBadge}>LOCAL</Text>
-          <OverflowMenu
-            accessibilityLabel={`Workout from ${session.dateLabel} options`}
-            options={[
-              { label: 'Save as template', icon: 'assignment', onPress: onSaveTemplate },
-              { label: 'Delete completed workout', icon: 'delete-outline', destructive: true, onPress: onDelete },
-            ]}
-          />
-        </View>
-      </View>
-
-      <View style={[styles.metricGrid, compact && styles.metricGridCompact]}>
-        <Metric label="Exercises" value={String(session.exercise_count || 0)} compact={compact} />
-        <Metric label="Total Sets" value={String(session.set_count || 0)} compact={compact} />
-        <Metric label="Volume" value={`${formatWeight(session.volume_kg)}kg`} accent compact={compact} />
+        <OverflowMenu
+          accessibilityLabel={`Workout from ${session.dateLabel} options`}
+          style={styles.sessionMenu}
+          options={[
+            { label: "Edit workout", icon: "edit", onPress: onEdit },
+            {
+              label: "Save as template",
+              icon: "assignment",
+              onPress: onSaveTemplate,
+            },
+            {
+              label: "Delete completed workout",
+              icon: "delete-outline",
+              destructive: true,
+              onPress: onDelete,
+            },
+          ]}
+        />
       </View>
 
       <View style={styles.exerciseList}>
-        {session.exercises.slice(0, 4).map((exercise, index) => (
-          <View key={exercise.id ?? `${session.id}-${exercise.name}-${index}`} style={styles.exerciseLine}>
-            <View style={styles.inlineShrink}>
-              <View style={[styles.dot, index === 0 && styles.dotActive]} />
-              <Text style={[styles.exerciseName, index > 0 && styles.exerciseNameMuted]} numberOfLines={1}>
-                {exercise.name}
-              </Text>
+        {session.exercises.slice(0, 4).map((exercise, index) => {
+          const mode = exercise.tracking_mode || "weighted";
+          const modeInfo =
+            trackingModeStyle[mode] || trackingModeStyle.weighted;
+          return (
+            <View
+              key={exercise.id ?? `${session.id}-${exercise.name}-${index}`}
+              style={styles.exerciseLine}
+            >
+              <View style={styles.exerciseNameRow}>
+                <View
+                  style={[styles.modeDot, { backgroundColor: modeInfo.color }]}
+                />
+                <Text style={styles.exerciseName} numberOfLines={1}>
+                  {exercise.name}
+                </Text>
+              </View>
+              <Text style={styles.exerciseSets}>{exercise.set_count} sets</Text>
             </View>
-            <Text style={styles.subtle}>{exercise.set_count} sets</Text>
-          </View>
-        ))}
+          );
+        })}
+        {session.exercises.length > 4 ? (
+          <Text style={styles.moreExercises}>
+            +{session.exercises.length - 4} more
+          </Text>
+        ) : null}
       </View>
 
-      <View style={[styles.rowBetween, styles.sessionActions]}>
-        <Button
-          variant="ghost"
-          title={`View ${session.set_count || 0} sets`}
-          icon={expanded ? 'expand-less' : 'chevron-right'}
-          iconPosition="end"
+      <View style={styles.sessionActions}>
+        <Pressable
+          style={styles.viewSetsButton}
           onPress={onToggleExpanded}
-          style={styles.detailsAction}
-        />
-        <Button
-          variant="secondary"
-          title="Repeat"
-          icon="replay"
-          onPress={onRepeat}
+          accessibilityRole="button"
+          accessibilityLabel={`${expanded ? "Hide" : "View"} sets for workout from ${session.dateLabel}`}
+          accessibilityState={{ expanded }}
+        >
+          <Text style={styles.viewSetsText}>
+            {expanded ? "Hide sets" : "View sets"}
+          </Text>
+          <MaterialIcons
+            name={expanded ? "expand-less" : "expand-more"}
+            size={17}
+            color={colors.onSurfaceVariant}
+          />
+        </Pressable>
+        <Pressable
           style={styles.repeatButton}
-        />
+          onPress={onRepeat}
+          accessibilityRole="button"
+          accessibilityLabel={`Repeat workout from ${session.dateLabel}`}
+        >
+          <MaterialIcons
+            name="replay"
+            size={14}
+            color={colors.onSurfaceVariant}
+          />
+          <Text style={styles.repeatText}>Repeat</Text>
+        </Pressable>
       </View>
+
       {expanded ? (
         <View style={styles.detailBox}>
           {session.notes ? (
             <Text style={styles.noteText}>{session.notes}</Text>
           ) : null}
-          {session.exercises.map((exercise, index) => (
-            <View key={exercise.id ?? `${session.id}-${exercise.name}-${index}-detail`} style={styles.detailExercise}>
-              <View style={styles.exerciseLine}>
-                <Text style={styles.exerciseName}>{exercise.name}</Text>
-                <Text style={styles.subtle}>{exercise.set_count} logged sets</Text>
-              </View>
-              {exercise.sets.length ? (
-                <View style={styles.setList}>
-                  {exercise.sets.map((set) => (
-                    <View key={set.id} style={styles.setDetail}>
-                      <Text style={styles.setDetailText}>
-                        Set {set.set_number}: {formatWeight(set.weight_kg)} kg x {set.reps} reps
-                      </Text>
-                      <Text style={[styles.setStatus, set.completed ? styles.setStatusDone : styles.setStatusIncomplete]}>
-                        {set.completed ? 'Completed' : 'Not completed'}
-                      </Text>
-                    </View>
-                  ))}
+          {session.exercises.map((exercise, index) => {
+            const mode = exercise.tracking_mode || "weighted";
+            const modeInfo =
+              trackingModeStyle[mode] || trackingModeStyle.weighted;
+            return (
+              <View
+                key={
+                  exercise.id ??
+                  `${session.id}-${exercise.name}-${index}-detail`
+                }
+                style={styles.detailExercise}
+              >
+                <View style={styles.exerciseLine}>
+                  <View style={styles.exerciseNameRow}>
+                    <View
+                      style={[
+                        styles.modeDot,
+                        { backgroundColor: modeInfo.color },
+                      ]}
+                    />
+                    <Text style={styles.exerciseName} numberOfLines={1}>
+                      {exercise.name}
+                    </Text>
+                    <Text
+                      style={[styles.detailMode, { color: modeInfo.color }]}
+                    >
+                      {modeInfo.label}
+                    </Text>
+                  </View>
+                  <Text style={styles.exerciseSets}>
+                    {exercise.set_count} sets
+                  </Text>
                 </View>
-              ) : (
-                <Text style={styles.subtle}>No sets logged</Text>
-              )}
-            </View>
-          ))}
+                {exercise.sets.length ? (
+                  <View style={styles.setList}>
+                    {exercise.sets.map((set) => (
+                      <View key={set.id} style={styles.setDetail}>
+                        <Text style={styles.setDetailText}>
+                          <Text style={styles.setDetailIndex}>
+                            Set {set.set_number}
+                          </Text>
+                          {"  "}
+                          {formatSetDisplay(set)}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.setStatus,
+                            {
+                              color: set.completed
+                                ? modeInfo.color
+                                : colors.outline,
+                            },
+                          ]}
+                        >
+                          {set.completed ? "Completed" : "Not completed"}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={styles.subtle}>No sets logged</Text>
+                )}
+              </View>
+            );
+          })}
         </View>
       ) : null}
-    </View>
-  );
-}
-
-function Metric({ label, value, accent, compact }) {
-  return (
-    <View style={[styles.metricCell, compact && styles.metricCellCompact]}>
-      <Text style={styles.metricLabel}>{label}</Text>
-      <Text style={[styles.metricValue, accent && styles.metricValueAccent]}>{value}</Text>
     </View>
   );
 }
@@ -316,7 +600,11 @@ function Metric({ label, value, accent, compact }) {
 function StateCard({ icon, title, body, loading }) {
   return (
     <View style={styles.stateCard}>
-      {loading ? <ActivityIndicator color={colors.primary} /> : <MaterialIcons name={icon} size={24} color={colors.primary} />}
+      {loading ? (
+        <ActivityIndicator color={colors.primary} />
+      ) : (
+        <MaterialIcons name={icon} size={24} color={colors.primary} />
+      )}
       <Text style={styles.cardTitle}>{title}</Text>
       <Text style={styles.subtle}>{body}</Text>
     </View>
@@ -328,26 +616,47 @@ function buildHistoryModel(sessions, query, monthOffset) {
   const selected = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
   const monthSessions = sessions.filter((session) => {
     const date = new Date(session.finished_at);
-    return date.getMonth() === selected.getMonth() && date.getFullYear() === selected.getFullYear();
+    return (
+      date.getMonth() === selected.getMonth() &&
+      date.getFullYear() === selected.getFullYear()
+    );
   });
-  const monthVolume = monthSessions.reduce((sum, session) => sum + Number(session.volume_kg || 0), 0);
-  const densityCounts = Array(8).fill(0);
-  monthSessions.forEach((session) => {
-    const bucket = Math.min(7, Math.floor((new Date(session.finished_at).getDate() - 1) / 4));
-    densityCounts[bucket] += 1;
+  const dayCounts = Array(7).fill(0);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  sessions.forEach((session) => {
+    const finished = new Date(session.finished_at);
+    const day = new Date(
+      finished.getFullYear(),
+      finished.getMonth(),
+      finished.getDate(),
+    );
+    const diffDays = Math.round((today - day) / 86400000);
+    if (diffDays >= 0 && diffDays < 7) {
+      dayCounts[6 - diffDays] += 1;
+    }
   });
-  const maxDensity = Math.max(...densityCounts, 1);
+  const maxDayCount = Math.max(...dayCounts, 1);
   const lowered = query.trim().toLowerCase();
 
   return {
-    monthLabel: selected.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+    monthLabel: selected.toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+    }),
     monthSessions: monthSessions.length,
-    monthVolume,
     weeklyAverage: (monthSessions.length / 4).toFixed(1),
-    density: densityCounts.map((count) => count / maxDensity),
-    filtered: (lowered
-      ? monthSessions.filter((session) => [session.dateLabel, ...session.exercises.map((exercise) => exercise.name)].join(' ').toLowerCase().includes(lowered))
-      : monthSessions),
+    weekActivity: dayCounts.map((count) => count / maxDayCount),
+    filtered: lowered
+      ? monthSessions.filter((session) =>
+          [
+            session.dateLabel,
+            ...session.exercises.map((exercise) => exercise.name),
+          ]
+            .join(" ")
+            .toLowerCase()
+            .includes(lowered),
+        )
+      : monthSessions,
   };
 }
 
@@ -356,63 +665,338 @@ function formatWeight(weight) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+function formatDuration(seconds) {
+  const total = Math.max(0, Number(seconds || 0));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${minutes}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatSetDisplay(set) {
+  const mode = (set.tracking_mode || "weighted").toString();
+  if (mode === "weighted") {
+    return `${formatWeight(set.weight_kg)} kg x ${set.reps} reps`;
+  }
+  if (mode === "reps") {
+    return `${set.reps} reps`;
+  }
+  return formatDuration(set.duration_seconds);
+}
+
 const styles = StyleSheet.create({
-  stack: { gap: spacing.lg },
-  monthBlock: { gap: spacing.xs },
-  monthTrigger: { minHeight: 44 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, flexWrap: 'wrap' },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  inlineShrink: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  flex: { flex: 1 },
-  monthTitle: { ...typography.title, color: colors.onSurface },
+  stack: { gap: 10 },
+  topRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  monthTrigger: {
+    minHeight: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  monthTitle: {
+    ...typography.bodyStrong,
+    fontSize: 13,
+    color: colors.onSurface,
+  },
+  sessionCount: {
+    ...typography.label,
+    fontSize: 11,
+    color: colors.onSurfaceVariant,
+  },
+  weekStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sectionLabel: {
+    ...typography.label,
+    fontSize: 10,
+    lineHeight: 14,
+    color: colors.outline,
+    letterSpacing: 0.6,
+  },
+  weekBars: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 20,
+  },
+  weekBar: {
+    flex: 1,
+    maxWidth: 18,
+    borderRadius: 2,
+    backgroundColor: colors.surfaceHigh,
+  },
+  weekBarActive: { backgroundColor: colors.primary },
+  weekAverage: {
+    ...typography.label,
+    fontSize: 10,
+    lineHeight: 14,
+    color: colors.onSurfaceVariant,
+  },
+  searchBox: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  searchInput: {
+    ...typography.body,
+    fontSize: 13,
+    color: colors.onSurface,
+    flex: 1,
+    minHeight: 38,
+    paddingVertical: 0,
+  },
+  searchClear: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   subtle: { ...typography.caption, color: colors.onSurfaceVariant },
-  sessionBadge: { ...typography.label, color: colors.primary, textTransform: 'uppercase', paddingHorizontal: spacing.sm, paddingVertical: 5, borderRadius: 999, backgroundColor: colors.surfaceHigh },
-  densityCard: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLow, gap: spacing.sm },
-  sectionLabel: { ...typography.label, color: colors.outline, textTransform: 'uppercase' },
-  primaryLabel: { ...typography.label, color: colors.primary },
-  densityBars: { height: 34, flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
-  densityBar: { flex: 1, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh },
-  densityBarActive: { backgroundColor: colors.primary },
-  searchBox: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLow },
-  searchInput: { ...typography.body, color: colors.onSurface, flex: 1, minHeight: 44 },
-  sessionCard: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLow, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
-  cardTitle: { ...typography.title, color: colors.onSurface },
-  metricSmall: { ...typography.metricSmall, color: colors.onSurface },
-  localBadge: { ...typography.label, color: colors.onPrimary, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.lg, backgroundColor: colors.primaryContainer },
-  metricGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer },
-  metricGridCompact: { padding: spacing.sm, gap: spacing.xs },
-  metricCell: { flex: 1, minWidth: 78 },
-  metricCellCompact: { minWidth: 68 },
-  metricLabel: { ...typography.label, color: colors.outline, textTransform: 'uppercase' },
-  metricValue: { ...typography.metricSmall, color: colors.onSurface, marginTop: 2, flexShrink: 1 },
-  metricValueAccent: { color: colors.primary },
-  exerciseList: { gap: spacing.sm },
-  exerciseLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  detailExercise: { gap: spacing.xs, paddingVertical: spacing.xs },
-  setList: { gap: spacing.xs, paddingLeft: spacing.md },
-  setDetail: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  setDetailText: { ...typography.caption, color: colors.onSurface, flex: 1 },
-  setStatus: { ...typography.label, fontSize: 10 },
-  setStatusDone: { color: colors.primary },
-  setStatusIncomplete: { color: colors.outline },
-  dot: { width: 6, height: 6, borderRadius: 6, backgroundColor: colors.surfaceVariant },
-  dotActive: { backgroundColor: colors.primary },
-  exerciseName: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
-  exerciseNameMuted: { color: colors.onSurfaceVariant },
-  repeatButton: { minHeight: 44, paddingHorizontal: spacing.md },
-  detailsAction: { minHeight: 44, paddingHorizontal: spacing.xs },
-  sessionActions: { alignItems: 'center' },
-  searchClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  cardHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginLeft: 'auto' },
-  offlineStamp: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceLowest },
-  detailBox: { gap: spacing.sm, padding: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer },
-  noteText: { ...typography.caption, color: colors.onSurface, paddingBottom: spacing.xs },
-  toast: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceBright },
-  toastText: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
-  modalOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg, backgroundColor: 'rgba(0, 0, 0, 0.62)' },
-  modalSheet: { width: '100%', maxWidth: 420, padding: spacing.lg, gap: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
-  calendarControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  monthButton: { minHeight: 44, paddingHorizontal: spacing.xs },
-  doneButton: { width: '100%' },
-  stateCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
+  flex: { flex: 1, minWidth: 0 },
+  cardTitle: { ...typography.title, fontSize: 16, color: colors.onSurface },
+  sessionCard: {
+    padding: 10,
+    paddingLeft: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing.sm,
+  },
+  sessionHead: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  sessionDate: {
+    ...typography.label,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.onSurface,
+  },
+  sessionMeta: {
+    ...typography.label,
+    fontSize: 10,
+    lineHeight: 14,
+    color: colors.onSurfaceVariant,
+    marginTop: 1,
+  },
+  sessionMenu: {
+    width: 32,
+    height: 32,
+    backgroundColor: "transparent",
+    borderRadius: radius.md,
+  },
+  exerciseList: { gap: 5 },
+  exerciseLine: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  exerciseNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  modeDot: { width: 6, height: 6, borderRadius: 3 },
+  exerciseName: {
+    ...typography.body,
+    fontSize: 13,
+    color: colors.onSurface,
+    flexShrink: 1,
+  },
+  exerciseSets: { ...typography.label, fontSize: 10, color: colors.outline },
+  moreExercises: {
+    ...typography.caption,
+    fontSize: 11,
+    color: colors.outline,
+    paddingLeft: 12,
+  },
+  sessionActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 4,
+    marginTop: 2,
+  },
+  viewSetsButton: {
+    minHeight: 32,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    paddingRight: spacing.xs,
+  },
+  viewSetsText: {
+    ...typography.label,
+    fontSize: 11,
+    color: colors.onSurfaceVariant,
+  },
+  repeatButton: {
+    minHeight: 32,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 6,
+    borderRadius: radius.sm,
+  },
+  repeatText: {
+    ...typography.label,
+    fontSize: 11,
+    color: colors.onSurfaceVariant,
+  },
+  detailBox: {
+    gap: spacing.sm,
+    padding: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  noteText: {
+    ...typography.caption,
+    color: colors.onSurfaceVariant,
+    fontStyle: "italic",
+  },
+  detailExercise: { gap: 4, paddingVertical: 2 },
+  detailMode: {
+    ...typography.label,
+    fontSize: 9,
+    lineHeight: 12,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  setList: { gap: 3, paddingLeft: 12 },
+  setDetail: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  setDetailText: {
+    ...typography.label,
+    fontSize: 11,
+    lineHeight: 16,
+    color: colors.onSurfaceVariant,
+    flex: 1,
+  },
+  setDetailIndex: { color: colors.outline },
+  setStatus: { ...typography.label, fontSize: 9, lineHeight: 12 },
+  stateCard: {
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.xl,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  toast: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceHigh,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  toastText: {
+    ...typography.bodyStrong,
+    fontSize: 13,
+    color: colors.onSurface,
+    flex: 1,
+  },
+  modalOverlay: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: spacing.lg,
+    backgroundColor: "rgba(0, 0, 0, 0.68)",
+  },
+  modalSheet: {
+    width: "100%",
+    maxWidth: 420,
+    padding: spacing.lg,
+    gap: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  editModalSheet: { maxHeight: "90%" },
+  editModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  closeEditorButton: { width: 36, height: 36, minHeight: 36 },
+  editScroll: { flexShrink: 1 },
+  editScrollContent: { gap: spacing.sm },
+  editExercise: {
+    gap: 6,
+    padding: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  editExerciseName: {
+    ...typography.bodyStrong,
+    fontSize: 13,
+    color: colors.onSurface,
+  },
+  editSetRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  editSetNumber: {
+    ...typography.label,
+    fontSize: 10,
+    color: colors.outline,
+    width: 38,
+  },
+  editInput: {
+    ...typography.body,
+    fontSize: 13,
+    flex: 1,
+    minWidth: 0,
+    minHeight: 38,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surfaceHigh,
+    color: colors.onSurface,
+  },
+  editError: { ...typography.caption, color: colors.error },
+  calendarControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  monthButton: { minHeight: 40, paddingHorizontal: spacing.xs },
+  doneButton: { width: "100%" },
 });

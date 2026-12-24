@@ -1,9 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
-import { getHomeSummary } from '../services/workoutService';
+import { discardActiveWorkout, getHomeSummary } from '../services/workoutService';
 
 export function HomeScreen({ onStartWorkout, onOpenHistory }) {
   const [summary, setSummary] = useState(null);
@@ -37,6 +37,33 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
     month: 'short',
     day: 'numeric',
   });
+
+  function handleStartBlank() {
+    if (!activeSession) {
+      onStartWorkout();
+      return;
+    }
+
+    Alert.alert(
+      'Start blank workout?',
+      'An open workout is in progress. Starting blank will discard that session and its sets.',
+      [
+        { text: 'Keep active workout', style: 'cancel' },
+        {
+          text: 'Discard & start blank',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await discardActiveWorkout(activeSession.id);
+              onStartWorkout();
+            } catch (error) {
+              setSummaryError(error);
+            }
+          },
+        },
+      ],
+    );
+  }
 
   return (
     <View style={styles.stack}>
@@ -78,7 +105,7 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
         variant={activeSession ? 'secondary' : 'primary'}
         title="Start blank workout"
         icon="add"
-        onPress={onStartWorkout}
+        onPress={handleStartBlank}
         style={styles.fullButton}
       />
 

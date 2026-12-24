@@ -1,5 +1,20 @@
 export const EXERCISE_FILTERS = ['All', 'Chest', 'Back', 'Shoulders', 'Legs', 'Arms', 'Core'];
 
+export const TRACKING_MODE_FILTERS = ['All', 'Weighted', 'Reps', 'Timed'];
+
+export const TRACKING_MODE_LABELS = {
+  weighted: 'Weighted',
+  reps: 'Reps',
+  timed: 'Timed',
+};
+
+export function matchesExerciseTrackingFilter(trackingMode, filter) {
+  if (filter === 'All') {
+    return true;
+  }
+  return trackingMode === filter.toLowerCase();
+}
+
 const muscleGroupAliases = {
   Chest: ['chest', 'pectoral', 'pectorals', 'pec', 'pecs'],
   Back: ['back', 'lat', 'lats', 'trapezius', 'traps', 'rhomboid', 'rhomboids'],

@@ -4,7 +4,7 @@ import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextIn
 import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { setDefaultRestSeconds, setWeightUnitPreference } from '../db/database';
-import { exportBackupFile } from '../services/backupService';
+import { exportBackupFile, importBackupPayload, selectBackupFile } from '../services/backupService';
 import { getSettingsSummary } from '../services/workoutService';
 
 export function SettingsScreen() {
@@ -15,6 +15,7 @@ export function SettingsScreen() {
   const [status, setStatus] = useState('');
   const [statusIsError, setStatusIsError] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -70,6 +71,43 @@ export function SettingsScreen() {
       setStatusIsError(true);
     } finally {
       setExporting(false);
+    }
+  }
+
+  async function handleImportBackup() {
+    setImporting(true);
+    setStatus('');
+    setStatusIsError(false);
+    try {
+      const selected = await selectBackupFile();
+      if (!selected) {
+        return;
+      }
+      const confirmed = Platform.OS === 'web'
+        ? window.confirm(`Import ${selected.filename}? This will replace all RepLog data on this device.`)
+        : await new Promise((resolve) => {
+          Alert.alert(
+            'Replace local data?',
+            `Import ${selected.filename} and replace all RepLog data on this device?`,
+            [
+              { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Import', style: 'destructive', onPress: () => resolve(true) },
+            ],
+            { cancelable: true, onDismiss: () => resolve(false) },
+          );
+        });
+      if (!confirmed) {
+        return;
+      }
+
+      const counts = await importBackupPayload(selected.payload);
+      setSummary(await getSettingsSummary());
+      setStatus(`Backup imported: ${counts.workout_sessions} workouts restored`);
+    } catch (error) {
+      setStatus(error?.message || 'Backup import failed.');
+      setStatusIsError(true);
+    } finally {
+      setImporting(false);
     }
   }
 
@@ -176,7 +214,14 @@ export function SettingsScreen() {
           title={exporting ? 'Preparing backup...' : 'Export JSON backup'}
           icon="ios-share"
           onPress={handleExportBackup}
-          disabled={exporting}
+          disabled={exporting || importing}
+          style={styles.exportButton}
+        />
+        <Button
+          title={importing ? 'Restoring backup...' : 'Import JSON backup'}
+          icon="download"
+          onPress={handleImportBackup}
+          disabled={exporting || importing}
           style={styles.exportButton}
         />
         {status ? <Text style={statusIsError ? styles.errorText : styles.statusText}>{status}</Text> : null}

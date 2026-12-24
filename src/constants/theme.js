@@ -1,18 +1,18 @@
 export const colors = {
-  surface: '#0b1016',
-  surfaceLowest: '#080c11',
-  surfaceLow: '#101720',
-  surfaceContainer: '#141c25',
-  surfaceHigh: '#1a2430',
-  surfaceHighest: '#222e3b',
-  surfaceBright: '#293746',
-  surfaceVariant: '#202b37',
-  onSurface: '#e7edf3',
+  surface: '#090c10',
+  surfaceLowest: '#06080b',
+  surfaceLow: '#0e1319',
+  surfaceContainer: '#121920',
+  surfaceHigh: '#18212a',
+  surfaceHighest: '#202a35',
+  surfaceBright: '#283543',
+  surfaceVariant: '#1a232d',
+  onSurface: '#e8edf3',
   onSurfaceStrong: '#f7f9fb',
   onSurfaceVariant: '#aebbc8',
   muted: '#8190a0',
   outline: '#7f8e9d',
-  outlineVariant: '#3a4856',
+  outlineVariant: '#394654',
   primary: '#b5ef68',
   primaryContainer: '#8fd044',
   onPrimary: '#16250b',
@@ -22,7 +22,7 @@ export const colors = {
   tertiary: '#a1dbff',
   error: '#ffb4ab',
   errorContainer: '#93000a',
-  border: 'rgba(203, 218, 231, 0.09)',
+  border: 'rgba(203, 218, 231, 0.08)',
 };
 
 export const spacing = {
@@ -35,10 +35,28 @@ export const spacing = {
 };
 
 export const radius = {
-  sm: 6,
-  md: 10,
-  lg: 14,
-  xl: 18,
+  sm: 4,
+  md: 8,
+  lg: 12,
+  xl: 16,
+};
+
+export const trackingModeStyle = {
+  weighted: {
+    label: 'Weighted',
+    color: colors.primary,
+    background: 'rgba(181, 239, 104, 0.12)',
+  },
+  reps: {
+    label: 'Reps',
+    color: colors.secondary,
+    background: 'rgba(255, 185, 95, 0.12)',
+  },
+  timed: {
+    label: 'Timed',
+    color: colors.tertiary,
+    background: 'rgba(161, 219, 255, 0.12)',
+  },
 };
 
 export const typography = {

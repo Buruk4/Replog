@@ -27,16 +27,11 @@ export function AppShell({ activeTab, onChangeTab, onOpenSettings, children }) {
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.header}>
-          <View style={styles.brandRow}>
-            <View style={styles.brandDot} />
-            <Text style={styles.brand}>REPLOG</Text>
-            <Text style={styles.divider}>/</Text>
-            <Text style={styles.section}>{labels[activeTab] || 'Home'}</Text>
-          </View>
+          <Text style={styles.title}>{labels[activeTab] || 'Home'}</Text>
           <Button
             variant="icon"
             icon="settings"
-            iconSize={20}
+            iconSize={19}
             onPress={onOpenSettings}
             accessibilityLabel="Settings"
             style={styles.iconButton}
@@ -80,7 +75,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   header: {
-    height: 56,
+    height: 52,
     paddingHorizontal: spacing.lg,
     flexDirection: 'row',
     alignItems: 'center',
@@ -89,53 +84,36 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     backgroundColor: colors.surface,
   },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  brandDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 10,
-    backgroundColor: colors.primary,
-  },
-  brand: {
-    ...typography.brand,
+  title: {
+    ...typography.headline,
     color: colors.onSurface,
-  },
-  divider: {
-    ...typography.label,
-    color: colors.outlineVariant,
-  },
-  section: {
-    ...typography.title,
-    color: colors.onSurfaceVariant,
+    letterSpacing: -0.2,
   },
   iconButton: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.lg,
+    width: 40,
+    height: 40,
+    minHeight: 40,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.surfaceContainer,
+    backgroundColor: 'transparent',
   },
   content: {
     width: '100%',
     maxWidth: 540,
     alignSelf: 'center',
-    padding: spacing.lg,
+    padding: spacing.md,
     paddingBottom: 96,
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   tabBar: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    minHeight: 68,
+    minHeight: 62,
     paddingHorizontal: spacing.sm,
-    paddingBottom: spacing.sm,
+    paddingBottom: spacing.xs,
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'center',

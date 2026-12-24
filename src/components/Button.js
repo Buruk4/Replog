@@ -21,15 +21,16 @@ export function Button({
       ? colors.onSurfaceVariant
       : colors.primary;
   const iconColor = iconColorOverride || defaultIconColor;
+  const isDisabled = Boolean(disabled);
 
   return (
     <Pressable
-      style={[styles.button, styles[variant], disabled && styles.disabled, style]}
+      style={[styles.button, styles[variant], isDisabled && styles.disabled, style]}
       onPress={onPress}
-      disabled={disabled}
+      disabled={isDisabled}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || title}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled: isDisabled }}
     >
       {icon && iconPosition === 'start' ? (
         <MaterialIcons name={icon} size={iconSize} color={iconColor} />

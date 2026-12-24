@@ -1,21 +1,55 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { Button } from '../components/Button';
-import { colors, radius, spacing, typography } from '../constants/theme';
-import { EXERCISE_FILTERS, matchesExerciseMuscleFilter } from '../constants/exerciseFilters';
-import { addExerciseToActiveWorkout, archiveCustomExercise, createCustomExercise, getExerciseLibrarySummary, toggleExerciseFavorite } from '../services/workoutService';
+import { OverflowMenu } from '../components/OverflowMenu';
+import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
+import { EXERCISE_TRACKING_MODES } from '../db/database';
+import {
+  EXERCISE_FILTERS,
+  TRACKING_MODE_FILTERS,
+  matchesExerciseMuscleFilter,
+  matchesExerciseTrackingFilter,
+} from '../constants/exerciseFilters';
+import {
+  addExerciseToActiveWorkout,
+  archiveCustomExercise,
+  createCustomExercise,
+  getExerciseLibrarySummary,
+  toggleExerciseFavorite,
+  updateExercise,
+} from '../services/workoutService';
 
 export function ExerciseLibraryScreen() {
   const [exercises, setExercises] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('All');
+  const [modeFilter, setModeFilter] = useState('All');
   const [toast, setToast] = useState('');
   const [customOpen, setCustomOpen] = useState(false);
   const [customName, setCustomName] = useState('');
   const [customMuscle, setCustomMuscle] = useState('');
   const [customEquipment, setCustomEquipment] = useState('');
+  const [customTrackingMode, setCustomTrackingMode] = useState('weighted');
+  const [editOpen, setEditOpen] = useState(false);
+  const [editingExercise, setEditingExercise] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editMuscle, setEditMuscle] = useState('');
+  const [editEquipment, setEditEquipment] = useState('');
+  const [editTrackingMode, setEditTrackingMode] = useState('weighted');
 
   useEffect(() => {
     let mounted = true;
@@ -27,7 +61,12 @@ export function ExerciseLibraryScreen() {
     };
   }, []);
 
-  const groups = useMemo(() => groupExercises(exercises || [], query, filter), [exercises, query, filter]);
+  const groups = useMemo(() => groupExercises(exercises || [], query, filter, modeFilter), [
+    exercises,
+    query,
+    filter,
+    modeFilter,
+  ]);
 
   async function handleAdd(exercise) {
     try {
@@ -100,6 +139,37 @@ export function ExerciseLibraryScreen() {
     }
   }
 
+  function handleEdit(exercise) {
+    setEditingExercise(exercise);
+    setEditName(exercise.name);
+    setEditMuscle(exercise.muscle_group);
+    setEditEquipment(exercise.equipment || '');
+    setEditTrackingMode(exercise.tracking_mode || 'weighted');
+    setEditOpen(true);
+  }
+
+  async function handleSaveEdit() {
+    if (!editingExercise) {
+      return;
+    }
+    try {
+      await updateExercise(editingExercise.id, {
+        name: editName,
+        muscleGroup: editMuscle,
+        equipment: editEquipment,
+        trackingMode: editTrackingMode,
+      });
+      await refreshExercises();
+      setEditOpen(false);
+      setEditingExercise(null);
+      setToast(`Updated ${editName}`);
+      setTimeout(() => setToast(''), 2000);
+    } catch (error) {
+      setToast(error.message);
+      setTimeout(() => setToast(''), 2400);
+    }
+  }
+
   if (!exercises) {
     return (
       <View style={styles.stateCard}>
@@ -116,17 +186,17 @@ export function ExerciseLibraryScreen() {
       <View style={styles.controlCluster}>
         <View style={styles.searchRow}>
           <View style={styles.searchBox}>
-            <MaterialIcons name="search" size={20} color={colors.outline} />
+            <MaterialIcons name="search" size={17} color={colors.outline} />
             <TextInput
               style={styles.searchInput}
               value={query}
               onChangeText={setQuery}
-              placeholder={`Search ${exercises.length} exercises...`}
+              placeholder="Search exercises"
               placeholderTextColor={colors.outline}
             />
             {query ? (
               <Pressable style={styles.searchClear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search">
-                <MaterialIcons name="close" size={16} color={colors.onSurfaceVariant} />
+                <MaterialIcons name="close" size={15} color={colors.onSurfaceVariant} />
               </Pressable>
             ) : null}
           </View>
@@ -134,61 +204,94 @@ export function ExerciseLibraryScreen() {
             variant="secondary"
             title="Custom"
             icon="add"
+            iconSize={16}
             onPress={() => setCustomOpen(true)}
             style={styles.customButton}
+            textStyle={styles.customButtonText}
           />
         </View>
-        <View style={styles.syncStrip}>
-          <View style={styles.inline}>
-            <View style={styles.liveDot} />
-            <Text style={styles.subtle}>SQLite local mirror active</Text>
-          </View>
-          <View style={styles.inline}>
-            <MaterialIcons name="cloud-done" size={14} color={colors.primary} />
-            <Text style={styles.subtle}>Offline cached</Text>
-          </View>
-        </View>
-      </View>
 
-      <ScrollView
-        horizontal
-        style={styles.filterScroller}
-        contentContainerStyle={styles.filterRow}
-        showsHorizontalScrollIndicator={false}
-      >
-        {EXERCISE_FILTERS.map((item) => {
-          const active = item === filter;
-          return (
-            <Pressable
-              key={item}
-              style={[styles.filterPill, active && styles.filterPillActive]}
-              onPress={() => setFilter(item)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
+        <ScrollView
+          horizontal
+          style={styles.filterScroller}
+          contentContainerStyle={styles.filterRow}
+          showsHorizontalScrollIndicator={false}
+        >
+          <Pressable
+            style={[
+              styles.filterPill,
+              filter === 'All' && modeFilter === 'All' && styles.filterPillActive,
+            ]}
+            onPress={() => {
+              setFilter('All');
+              setModeFilter('All');
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === 'All' && modeFilter === 'All' }}
+          >
+            <Text
+              style={[
+                styles.filterText,
+                filter === 'All' && modeFilter === 'All' && styles.filterTextActive,
+              ]}
             >
-              {active ? <MaterialIcons name="check" size={16} color={colors.onPrimary} /> : null}
-              <Text style={[styles.filterText, active && styles.filterTextActive]}>{item}</Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+              All
+            </Text>
+          </Pressable>
+          {EXERCISE_FILTERS.filter((item) => item !== 'All').map((item) => {
+            const active = filter === item;
+            return (
+              <Pressable
+                key={item}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+                onPress={() => setFilter(active ? 'All' : item)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>{item}</Text>
+              </Pressable>
+            );
+          })}
+          <View style={styles.filterSpacer} />
+          {TRACKING_MODE_FILTERS.filter((item) => item !== 'All').map((item) => {
+            const active = modeFilter === item;
+            const mode = item.toLowerCase();
+            const modeStyle = trackingModeStyle[mode];
+            return (
+              <Pressable
+                key={item}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+                onPress={() => setModeFilter(active ? 'All' : item)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                <View
+                  style={[
+                    styles.modeDot,
+                    { backgroundColor: active ? colors.onPrimary : modeStyle?.color || colors.onSurfaceVariant },
+                  ]}
+                />
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>{item}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {!groups.length ? (
         <View style={styles.stateCard}>
-          <MaterialIcons name="search-off" size={24} color={colors.primary} />
-          <Text style={styles.cardTitle}>No matching exercises</Text>
+          <MaterialIcons name="search-off" size={22} color={colors.primary} />
+          <Text style={styles.emptyTitle}>No matching exercises</Text>
           <Text style={styles.subtle}>Try a different muscle filter or search term.</Text>
         </View>
       ) : (
         groups.map((group) => (
           <View key={group.name} style={styles.group}>
             <View style={styles.groupHeader}>
-              <View style={styles.inline}>
-                <View style={styles.groupMarker} />
-                <Text style={styles.groupTitle}>{group.name}</Text>
-                <Text style={styles.countBadge}>{group.items.length}</Text>
-              </View>
-              <Text style={styles.subtle}>{group.name} movements</Text>
+              <Text style={styles.groupTitle}>
+                {group.name.toUpperCase()} · {group.items.length}
+              </Text>
+              <View style={styles.groupLine} />
             </View>
             <View style={styles.groupCards}>
               {group.items.map((exercise) => (
@@ -198,6 +301,7 @@ export function ExerciseLibraryScreen() {
                   onAdd={handleAdd}
                   onArchive={handleArchive}
                   onToggleFavorite={handleToggleFavorite}
+                  onEdit={handleEdit}
                 />
               ))}
             </View>
@@ -207,9 +311,8 @@ export function ExerciseLibraryScreen() {
 
       {toast ? (
         <View style={styles.toast}>
-          <MaterialIcons name="check-circle" size={20} color={colors.primary} />
+          <MaterialIcons name="check-circle" size={17} color={colors.primary} />
           <Text style={styles.toastText}>{toast}</Text>
-          <Text style={styles.toastAction}>Logged</Text>
         </View>
       ) : null}
 
@@ -227,7 +330,7 @@ export function ExerciseLibraryScreen() {
               <View style={styles.rowBetween}>
                 <View style={styles.modalHeading}>
                   <Text style={styles.cardTitle}>Custom Exercise</Text>
-                  <Text style={styles.subtle}>Create it locally and add it to the active workout.</Text>
+                  <Text style={styles.subtle}>Create a movement and add it to the active workout.</Text>
                 </View>
                 <Button
                   variant="icon"
@@ -261,6 +364,20 @@ export function ExerciseLibraryScreen() {
                 placeholderTextColor={colors.outline}
                 returnKeyType="done"
               />
+              <Text style={styles.fieldLabel}>Tracking mode</Text>
+              <View style={styles.segment}>
+                {Object.entries(EXERCISE_TRACKING_MODES).map(([key, value]) => (
+                  <Pressable
+                    key={key}
+                    style={[styles.segmentButton, customTrackingMode === value && styles.segmentButtonActive]}
+                    onPress={() => setCustomTrackingMode(value)}
+                  >
+                    <Text style={[styles.segmentText, customTrackingMode === value && styles.segmentTextActive]}>
+                      {value.charAt(0).toUpperCase() + value.slice(1)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
               <Button
                 title="Create and add"
                 icon="check"
@@ -271,66 +388,178 @@ export function ExerciseLibraryScreen() {
           </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
+
+      <Modal
+        visible={editOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setEditOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            contentContainerStyle={styles.modalScroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.modalSheet}>
+              <View style={styles.rowBetween}>
+                <View style={styles.modalHeading}>
+                  <Text style={styles.cardTitle}>Edit Exercise</Text>
+                  <Text style={styles.subtle}>
+                    Changes update workout history, favorites, and templates.
+                  </Text>
+                </View>
+                <Button
+                  variant="icon"
+                  icon="close"
+                  onPress={() => setEditOpen(false)}
+                  accessibilityLabel="Close exercise editor"
+                />
+              </View>
+
+              <TextInput
+                style={styles.field}
+                value={editName}
+                onChangeText={setEditName}
+                placeholder="Exercise name"
+                placeholderTextColor={colors.outline}
+                returnKeyType="next"
+              />
+              <TextInput
+                style={styles.field}
+                value={editMuscle}
+                onChangeText={setEditMuscle}
+                placeholder="Muscle group"
+                placeholderTextColor={colors.outline}
+                returnKeyType="next"
+              />
+              <TextInput
+                style={styles.field}
+                value={editEquipment}
+                onChangeText={setEditEquipment}
+                placeholder="Equipment optional"
+                placeholderTextColor={colors.outline}
+                returnKeyType="next"
+              />
+              <Text style={styles.fieldLabel}>Tracking mode</Text>
+              <View style={styles.segment}>
+                {Object.entries(EXERCISE_TRACKING_MODES).map(([key, value]) => (
+                  <Pressable
+                    key={key}
+                    style={[styles.segmentButton, editTrackingMode === value && styles.segmentButtonActive]}
+                    onPress={() => setEditTrackingMode(value)}
+                  >
+                    <Text style={[styles.segmentText, editTrackingMode === value && styles.segmentTextActive]}>
+                      {value.charAt(0).toUpperCase() + value.slice(1)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Button
+                title={editingExercise ? 'Save changes' : ''}
+                icon="check"
+                onPress={handleSaveEdit}
+                style={styles.createButton}
+              />
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
 
-function ExerciseCard({ exercise, onAdd, onArchive, onToggleFavorite }) {
+function ExerciseCard({ exercise, onAdd, onArchive, onToggleFavorite, onEdit }) {
   const hasRecord = Number(exercise.completed_sets || 0) > 0;
   const isFavorite = Boolean(exercise.favorite_at);
+  const mode = exercise.tracking_mode || 'weighted';
+  const modeInfo = trackingModeStyle[mode] || trackingModeStyle.weighted;
+
   return (
     <View style={styles.exerciseCard}>
-      <Button
-        variant="icon"
-        icon={isFavorite ? 'star' : 'star-border'}
-        iconColor={isFavorite || hasRecord ? colors.secondary : colors.onSurfaceVariant}
-        onPress={() => onToggleFavorite(exercise)}
-        accessibilityLabel={isFavorite ? `Remove ${exercise.name} from favorites` : `Favorite ${exercise.name}`}
+      <Pressable
         style={styles.favorite}
-      />
-      <View style={styles.flex}>
-        <View style={styles.inline}>
+        onPress={() => onToggleFavorite(exercise)}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={isFavorite ? `Remove ${exercise.name} from favorites` : `Favorite ${exercise.name}`}
+        accessibilityState={{ selected: isFavorite }}
+      >
+        <MaterialIcons
+          name={isFavorite ? 'star' : 'star-border'}
+          size={18}
+          color={isFavorite ? colors.secondary : colors.outline}
+        />
+      </Pressable>
+      <View style={styles.exerciseMain}>
+        <View style={styles.exerciseNameRow}>
           <Text style={styles.exerciseTitle} numberOfLines={1}>{exercise.name}</Text>
           {hasRecord ? <Text style={styles.prBadge}>PR</Text> : null}
         </View>
-        <Text style={styles.subtle} numberOfLines={1}>
-          Primary: <Text style={styles.strong}>{exercise.muscle_group}</Text>
-          {exercise.equipment ? ` - ${exercise.equipment}` : ''}
-        </Text>
-        <View style={styles.inline}>
-          <Text style={styles.recordLabel}>Best Record</Text>
-          <Text style={styles.recordValue}>{formatWeight(exercise.best_weight_kg)} kg</Text>
+        <View style={styles.exerciseModeRow}>
+          <View style={[styles.modeDot, { backgroundColor: modeInfo.color }]} />
+          <Text style={[styles.modeLabel, { color: modeInfo.color }]}>{modeInfo.label}</Text>
         </View>
       </View>
-      <Button
-        variant="icon"
-        icon="add"
-        iconColor={colors.primary}
-        onPress={() => onAdd(exercise)}
-        accessibilityLabel={`Add ${exercise.name} to active workout`}
+      <Text style={styles.recordValue} numberOfLines={1}>{formatRecord(exercise)}</Text>
+      <Pressable
         style={styles.addButton}
+        onPress={() => onAdd(exercise)}
+        hitSlop={4}
+        accessibilityRole="button"
+        accessibilityLabel={`Add ${exercise.name} to active workout`}
+      >
+        <MaterialIcons name="add" size={20} color={colors.primary} />
+      </Pressable>
+      <OverflowMenu
+        accessibilityLabel={`${exercise.name} options`}
+        style={styles.moreButton}
+        options={[
+          { label: 'Edit exercise', icon: 'edit', onPress: () => onEdit(exercise) },
+          ...(exercise.is_custom
+            ? [{ label: 'Archive exercise', icon: 'archive', destructive: true, onPress: () => onArchive(exercise) }]
+            : []),
+        ]}
       />
-      {exercise.is_custom ? (
-        <Button
-          variant="icon"
-          icon="archive"
-          iconColor={colors.error}
-          onPress={() => onArchive(exercise)}
-          accessibilityLabel={`Archive ${exercise.name}`}
-          style={styles.archiveButton}
-        />
-      ) : null}
     </View>
   );
 }
 
-function groupExercises(exercises, query, filter) {
+function formatRecord(exercise) {
+  const mode = exercise.tracking_mode || 'weighted';
+  if (mode === 'weighted') {
+    return Number(exercise.best_weight_kg || 0) > 0
+      ? `${formatWeight(exercise.best_weight_kg)} kg`
+      : '—';
+  }
+  if (mode === 'reps') {
+    return Number(exercise.completed_sets || 0) > 0
+      ? `${exercise.completed_sets} sets done`
+      : '—';
+  }
+  return Number(exercise.best_duration_seconds || 0) > 0
+    ? formatDuration(exercise.best_duration_seconds)
+    : '—';
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Number(seconds || 0));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${minutes}:${String(secs).padStart(2, '0')}`;
+}
+
+function groupExercises(exercises, query, filter, modeFilter) {
   const lowered = query.trim().toLowerCase();
   const filtered = exercises.filter((exercise) => {
     const muscle = exercise.muscle_group || 'Other';
     const matchesFilter = matchesExerciseMuscleFilter(muscle, filter);
+    const matchesMode = matchesExerciseTrackingFilter(exercise.tracking_mode, modeFilter);
     const matchesQuery = !lowered || `${exercise.name} ${muscle} ${exercise.equipment || ''}`.toLowerCase().includes(lowered);
-    return matchesFilter && matchesQuery;
+    return matchesFilter && matchesMode && matchesQuery;
   });
 
   const grouped = filtered.reduce((acc, exercise) => {
@@ -349,50 +578,180 @@ function formatWeight(weight) {
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: spacing.lg },
+  stack: { gap: spacing.md },
   controlCluster: { gap: spacing.sm },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  searchBox: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer },
-  searchInput: { ...typography.body, color: colors.onSurface, flex: 1, minHeight: 44 },
-  searchClear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  customButton: { minHeight: 44, paddingHorizontal: spacing.md },
-  syncStrip: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: 7, borderRadius: radius.lg, backgroundColor: colors.surfaceLowest },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  liveDot: { width: 6, height: 6, borderRadius: 6, backgroundColor: colors.primary },
+  searchBox: {
+    flex: 1,
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  searchInput: {
+    ...typography.body,
+    fontSize: 13,
+    color: colors.onSurface,
+    flex: 1,
+    minHeight: 40,
+    paddingVertical: 0,
+  },
+  searchClear: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  customButton: {
+    minHeight: 42,
+    height: 42,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceLow,
+    gap: 4,
+  },
+  customButtonText: { ...typography.label, fontSize: 12, color: colors.onSurface },
   subtle: { ...typography.caption, color: colors.onSurfaceVariant },
-  strong: { color: colors.onSurface },
   filterScroller: { flexGrow: 0 },
-  filterRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  filterPill: { minHeight: 44, paddingHorizontal: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceContainer, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  filterPillActive: { backgroundColor: colors.primary },
-  filterText: { ...typography.label, color: colors.onSurfaceVariant },
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: spacing.xs },
+  filterPill: {
+    minHeight: 32,
+    paddingHorizontal: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  filterPillActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterText: { ...typography.label, fontSize: 11, color: colors.onSurfaceVariant },
   filterTextActive: { color: colors.onPrimary },
-  group: { gap: spacing.sm },
-  groupHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-  groupMarker: { width: 8, height: 16, borderRadius: 8, backgroundColor: colors.primary },
-  groupTitle: { ...typography.title, color: colors.onSurface, textTransform: 'uppercase' },
-  countBadge: { ...typography.label, color: colors.onSurfaceVariant, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.surfaceContainer },
-  groupCards: { gap: spacing.sm },
-  exerciseCard: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
-  favorite: { width: 44, height: 44 },
-  flex: { flex: 1 },
-  exerciseTitle: { ...typography.title, color: colors.onSurface, flexShrink: 1 },
-  prBadge: { ...typography.label, color: colors.primary, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: 'rgba(181, 239, 104, 0.12)' },
-  recordLabel: { ...typography.label, color: colors.outline, textTransform: 'uppercase', marginTop: spacing.sm },
-  recordValue: { ...typography.metricSmall, color: colors.primary, marginTop: spacing.sm },
-  addButton: { width: 44, height: 44 },
-  archiveButton: { width: 44, height: 44, backgroundColor: 'rgba(255, 180, 171, 0.08)' },
+  filterSpacer: { width: 2 },
+  modeDot: { width: 6, height: 6, borderRadius: 3 },
+  group: { gap: 6 },
+  groupHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: 2 },
+  groupTitle: {
+    ...typography.label,
+    fontSize: 11,
+    lineHeight: 14,
+    color: colors.outline,
+    letterSpacing: 0.8,
+  },
+  groupLine: { flex: 1, height: 1, backgroundColor: colors.border },
+  groupCards: { gap: 6 },
+  exerciseCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    paddingLeft: 6,
+    paddingRight: 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  favorite: { width: 32, height: 38, alignItems: 'center', justifyContent: 'center' },
+  exerciseMain: { flex: 1, minWidth: 0, gap: 1 },
+  exerciseNameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  exerciseTitle: { ...typography.bodyStrong, fontSize: 14, color: colors.onSurface, flexShrink: 1 },
+  prBadge: {
+    ...typography.label,
+    fontSize: 9,
+    lineHeight: 12,
+    color: colors.primary,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: radius.sm,
+    backgroundColor: 'rgba(181, 239, 104, 0.12)',
+    overflow: 'hidden',
+  },
+  exerciseModeRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  modeLabel: {
+    ...typography.label,
+    fontSize: 9,
+    lineHeight: 12,
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  recordValue: {
+    ...typography.metricSmall,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.onSurface,
+    textAlign: 'right',
+    maxWidth: 84,
+  },
+  addButton: { width: 34, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  moreButton: { width: 30, height: 38, backgroundColor: 'transparent', borderRadius: radius.md },
   cardTitle: { ...typography.title, color: colors.onSurface },
-  stateCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer },
-  toast: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceBright },
-  toastText: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
-  toastAction: { ...typography.label, color: colors.primary, textTransform: 'uppercase' },
+  emptyTitle: { ...typography.bodyStrong, color: colors.onSurface },
+  stateCard: {
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.xl,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceHigh,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  toastText: { ...typography.bodyStrong, fontSize: 13, color: colors.onSurface, flex: 1 },
   errorText: { ...typography.caption, color: colors.error },
-  modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.62)' },
+  fieldLabel: { ...typography.label, color: colors.onSurfaceVariant, textTransform: 'uppercase', marginTop: spacing.sm },
+  segment: {
+    flexDirection: 'row',
+    padding: 3,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+    gap: 3,
+  },
+  segmentButton: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentButtonActive: { backgroundColor: colors.primary },
+  segmentText: { ...typography.label, color: colors.onSurfaceVariant, textAlign: 'center' },
+  segmentTextActive: { color: colors.onPrimary },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+  modalOverlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.68)' },
   modalScroll: { flexGrow: 1, justifyContent: 'flex-end' },
-  modalSheet: { maxHeight: '85%', padding: spacing.lg, gap: spacing.md, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
+  modalSheet: {
+    maxHeight: '85%',
+    padding: spacing.lg,
+    gap: spacing.md,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   modalHeading: { flex: 1, gap: spacing.xs },
-  field: { minHeight: 48, borderRadius: radius.lg, paddingHorizontal: spacing.md, backgroundColor: colors.surfaceLow, color: colors.onSurface, ...typography.body },
+  field: {
+    minHeight: 46,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+    color: colors.onSurface,
+    ...typography.body,
+  },
   createButton: { width: '100%' },
 });
