@@ -811,14 +811,14 @@ function ExerciseCard({
             ? 'Update weight and reps, then tap check to persist a completed set.'
             : mode === 'reps'
               ? 'Update reps, then tap check to persist a completed set.'
-              : 'Start the timer, then finish to save the duration.'}
+              : 'Start the timer, then finish to save the elapsed time.'}
         </Text>
       </View>
 
       {mode === 'timed' ? (
         <View style={[styles.tableHeader, styles.timedHeader]}>
           <Text style={[styles.tableHead, styles.setColumn]}>SET</Text>
-          <Text style={[styles.tableHead, styles.timedHeadInput]}>DURATION</Text>
+          <Text style={[styles.tableHead, styles.timedHeadTimer]}>ELAPSED</Text>
           <Text style={[styles.tableHead, styles.timedHeadActions]}>MORE</Text>
         </View>
       ) : (
@@ -982,9 +982,8 @@ function TimedSetRow({
   pauseSetTimer,
   resumeSetTimer,
 }) {
-  const [durationInput, setDurationInput] = useState(
-    Number(set.duration_seconds || 0) > 0 ? formatDuration(set.duration_seconds) : '',
-  );
+  const [isAdjusting, setIsAdjusting] = useState(false);
+  const [adjustInput, setAdjustInput] = useState('');
 
   const mode = exercise.tracking_mode || 'weighted';
   const modeInfo = trackingModeStyle[mode];
@@ -1000,11 +999,6 @@ function TimedSetRow({
   const elapsed = set.completed ? Number(set.duration_seconds || 0) : Math.max(0, liveElapsed);
   const timerLabel = running || elapsed > 0 ? formatDuration(elapsed) : '--:--';
 
-  const durationSeconds = () => {
-    const parsed = parseDurationInput(durationInput);
-    return Number.isFinite(parsed) ? Math.max(0, parsed) : null;
-  };
-
   async function handleStart() {
     await startSetTimer(set.id);
   }
@@ -1013,7 +1007,29 @@ function TimedSetRow({
     await onFinish(set);
   }
 
+  function handleStartAdjust() {
+    setAdjustInput(formatDuration(set.duration_seconds));
+    setIsAdjusting(true);
+  }
+
+  async function handleSaveAdjust() {
+    const parsed = parseDurationInput(adjustInput);
+    const seconds = Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : null;
+    if (seconds === null) {
+      return;
+    }
+    await onSave(set.id, { durationSeconds: String(seconds) });
+    setIsAdjusting(false);
+  }
+
   const isCompleted = Boolean(set.completed);
+  const statusLabel = isCompleted
+    ? 'Completed'
+    : running
+      ? 'Running'
+      : elapsed > 0
+        ? 'Paused'
+        : 'Ready';
 
   return (
     <View style={[styles.timedSetRow, isCompleted && styles.setRowDone]}>
@@ -1023,22 +1039,10 @@ function TimedSetRow({
             <Text style={[styles.setNumberText, isCompleted && styles.setNumberTextDone]}>{set.set_number}</Text>
           </View>
         </View>
-        <TextInput
-          style={[styles.input, styles.timedInput]}
-          value={durationInput}
-          onChangeText={setDurationInput}
-          onEndEditing={async () => {
-            const seconds = durationSeconds();
-            if (seconds === null) {
-              return;
-            }
-            await onSave(set.id, { durationSeconds: String(seconds) });
-          }}
-          keyboardType="number-pad"
-          placeholder="2:00"
-          placeholderTextColor={colors.outline}
-          editable={!isCompleted && !running}
-        />
+        <View style={styles.timerDisplay}>
+          <MaterialIcons name="timer" size={15} color={isCompleted ? colors.primary : modeInfo.color} />
+          <Text style={[styles.timerValue, { color: isCompleted ? colors.primary : modeInfo.color }]}>{timerLabel}</Text>
+        </View>
         <View style={styles.timedActions}>
           {isCompleted ? (
             <Pressable style={styles.timedCheckDone} disabled accessibilityRole="button" accessibilityLabel={`Set ${set.set_number} completed`}>
@@ -1059,73 +1063,124 @@ function TimedSetRow({
       </View>
 
       <View style={styles.timedTimerRow}>
-        <View style={styles.timerDisplay}>
-          <MaterialIcons name="timer" size={15} color={isCompleted ? colors.primary : modeInfo.color} />
-          <Text style={[styles.timerValue, { color: isCompleted ? colors.primary : modeInfo.color }]}>{timerLabel}</Text>
-        </View>
-        {isCompleted ? (
-          <Text style={styles.timerDoneText}>Completed</Text>
-        ) : (
-          <View style={styles.timerControls}>
-            {running ? (
-              <>
-                <Button
-                  variant="ghost"
-                  title="Pause"
-                  icon="pause"
-                  iconSize={15}
-                  onPress={() => pauseSetTimer(set.id)}
-                  disabled={Boolean(saving)}
-                  style={styles.timerButton}
-                  textStyle={styles.timerButtonText}
-                />
-                <Button
-                  variant="ghost"
-                  title="Finish"
-                  icon="stop"
-                  iconSize={15}
-                  onPress={handleFinish}
-                  disabled={Boolean(saving)}
-                  style={styles.timerButton}
-                  textStyle={styles.timerButtonText}
-                />
-              </>
-            ) : elapsed > 0 ? (
-              <>
-                <Button
-                  variant="ghost"
-                  title="Resume"
-                  icon="play-arrow"
-                  iconSize={15}
-                  onPress={() => resumeSetTimer(set.id)}
-                  disabled={Boolean(saving)}
-                  style={styles.timerButton}
-                  textStyle={styles.timerButtonText}
-                />
-                <Button
-                  variant="ghost"
-                  title="Finish"
-                  icon="stop"
-                  iconSize={15}
-                  onPress={handleFinish}
-                  disabled={Boolean(saving)}
-                  style={styles.timerButton}
-                  textStyle={styles.timerButtonText}
-                />
-              </>
-            ) : (
+        {isCompleted && isAdjusting ? (
+          <>
+            <TextInput
+              style={[styles.input, styles.timedAdjustInput]}
+              value={adjustInput}
+              onChangeText={setAdjustInput}
+              keyboardType="default"
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={8}
+              placeholder="1:30"
+              placeholderTextColor={colors.outline}
+              editable={!saving}
+              accessibilityLabel={`Edit set ${set.set_number} duration`}
+            />
+            <View style={styles.timerControls}>
               <Button
                 variant="ghost"
-                title="Start"
-                icon="play-arrow"
+                title="Cancel"
+                icon="close"
                 iconSize={15}
-                onPress={handleStart}
+                onPress={() => setIsAdjusting(false)}
                 disabled={Boolean(saving)}
                 style={styles.timerButton}
                 textStyle={styles.timerButtonText}
               />
-            )}
-          </View>
+              <Button
+                variant="ghost"
+                title="Save"
+                icon="check"
+                iconSize={15}
+                onPress={handleSaveAdjust}
+                disabled={Boolean(saving)}
+                style={styles.timerButton}
+                textStyle={styles.timerButtonText}
+              />
+            </View>
+          </>
+        ) : isCompleted ? (
+          <>
+            <Text style={styles.timerDoneText}>{statusLabel}</Text>
+            <View style={styles.timerControls}>
+              <Button
+                variant="ghost"
+                title="Edit time"
+                icon="edit"
+                iconSize={15}
+                onPress={handleStartAdjust}
+                disabled={Boolean(saving)}
+                style={styles.timerButton}
+                textStyle={styles.timerButtonText}
+              />
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.timerHint}>{statusLabel}</Text>
+            <View style={styles.timerControls}>
+              {running ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    title="Pause"
+                    icon="pause"
+                    iconSize={15}
+                    onPress={() => pauseSetTimer(set.id)}
+                    disabled={Boolean(saving)}
+                    style={styles.timerButton}
+                    textStyle={styles.timerButtonText}
+                  />
+                  <Button
+                    variant="ghost"
+                    title="Finish"
+                    icon="stop"
+                    iconSize={15}
+                    onPress={handleFinish}
+                    disabled={Boolean(saving)}
+                    style={styles.timerButton}
+                    textStyle={styles.timerButtonText}
+                  />
+                </>
+              ) : elapsed > 0 ? (
+                <>
+                  <Button
+                    variant="ghost"
+                    title="Resume"
+                    icon="play-arrow"
+                    iconSize={15}
+                    onPress={() => resumeSetTimer(set.id)}
+                    disabled={Boolean(saving)}
+                    style={styles.timerButton}
+                    textStyle={styles.timerButtonText}
+                  />
+                  <Button
+                    variant="ghost"
+                    title="Finish"
+                    icon="stop"
+                    iconSize={15}
+                    onPress={handleFinish}
+                    disabled={Boolean(saving)}
+                    style={styles.timerButton}
+                    textStyle={styles.timerButtonText}
+                  />
+                </>
+              ) : (
+                <Button
+                  variant="ghost"
+                  title="Start"
+                  icon="play-arrow"
+                  iconSize={15}
+                  onPress={handleStart}
+                  disabled={Boolean(saving)}
+                  style={styles.timerButton}
+                  textStyle={styles.timerButtonText}
+                />
+              )}
+            </View>
+          </>
         )}
       </View>
     </View>
@@ -1354,7 +1409,7 @@ const styles = StyleSheet.create({
   tableHeader: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   tableHead: { ...typography.label, color: colors.onSurfaceVariant, textTransform: 'uppercase' },
   timedHeader: { gap: 6, paddingHorizontal: 6 },
-  timedHeadInput: { flex: 1, textAlign: 'center' },
+  timedHeadTimer: { flex: 1, textAlign: 'center' },
   timedHeadActions: { width: 40, textAlign: 'right' },
   setRow: {
     minHeight: 56,
@@ -1392,7 +1447,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   timedTopRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  timedInput: { flex: 1, minWidth: 0, height: 40 },
+  timedAdjustInput: { flex: 1, minWidth: 0, height: 36 },
   timedActions: { width: 40, alignItems: 'center', justifyContent: 'center' },
   timedOverflowTrigger: { width: 40, height: 40, backgroundColor: 'transparent' },
   timedCheckDone: {
@@ -1413,8 +1468,21 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  timerDisplay: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  timerDisplay: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
   timerValue: { ...typography.metricSmall, color: colors.onSurface, fontSize: 17, lineHeight: 22 },
+  timerHint: {
+    ...typography.label,
+    fontSize: 10,
+    color: colors.onSurfaceVariant,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
   timerDoneText: {
     ...typography.label,
     fontSize: 10,

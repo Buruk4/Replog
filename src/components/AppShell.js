@@ -1,6 +1,17 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button } from './Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
 
@@ -23,48 +34,153 @@ const labels = {
 };
 
 export function AppShell({ activeTab, onChangeTab, onOpenSettings, children }) {
+  const scrollRef = useRef(null);
+  const scrollOffsetRef = useRef(0);
+  const scrollTimerRef = useRef(null);
+  const focusedInputRef = useRef(null);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    let focusPoll = null;
+
+    const scrollToFocusedInput = () => {
+      const focusedInput = TextInput.State?.currentlyFocusedInput?.();
+      const scrollView = scrollRef.current;
+      if (!focusedInput || !scrollView) {
+        return;
+      }
+      if (
+        typeof scrollView.measureInWindow !== 'function' ||
+        typeof focusedInput.measureInWindow !== 'function'
+      ) {
+        return;
+      }
+      scrollView.measureInWindow((sx, sy, sw, sh) => {
+        if (!sh) {
+          return;
+        }
+        focusedInput.measureInWindow((ix, iy, iw, ih) => {
+          if (!ih) {
+            return;
+          }
+          const topLimit = sy + 16;
+          const bottomLimit = sy + sh - 24;
+          let delta = 0;
+          if (iy + ih > bottomLimit) {
+            delta = iy + ih - bottomLimit;
+          } else if (iy < topLimit) {
+            delta = iy - topLimit;
+          }
+          if (delta !== 0) {
+            scrollView.scrollTo({
+              y: Math.max(0, scrollOffsetRef.current + delta),
+              animated: true,
+            });
+          }
+        });
+      });
+    };
+
+    const clearTimers = () => {
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+      if (focusPoll) {
+        clearInterval(focusPoll);
+        focusPoll = null;
+      }
+    };
+
+    const showSubscription = Keyboard.addListener(showEvent, () => {
+      setKeyboardVisible(true);
+      focusedInputRef.current = TextInput.State?.currentlyFocusedInput?.() || null;
+      clearTimers();
+      scrollTimerRef.current = setTimeout(scrollToFocusedInput, 320);
+      focusPoll = setInterval(() => {
+        const focusedInput = TextInput.State?.currentlyFocusedInput?.() || null;
+        if (focusedInput && focusedInput !== focusedInputRef.current) {
+          focusedInputRef.current = focusedInput;
+          scrollToFocusedInput();
+        }
+      }, 300);
+    });
+
+    const hideSubscription = Keyboard.addListener(hideEvent, () => {
+      setKeyboardVisible(false);
+      focusedInputRef.current = null;
+      clearTimers();
+    });
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+      clearTimers();
+    };
+  }, []);
+
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.header}>
-          <Text style={styles.title}>{labels[activeTab] || 'Home'}</Text>
-          <Button
-            variant="icon"
-            icon="settings"
-            iconSize={19}
-            onPress={onOpenSettings}
-            accessibilityLabel="Settings"
-            style={styles.iconButton}
-          />
-        </View>
+      <KeyboardAvoidingView
+        style={styles.root}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <SafeAreaView style={styles.safeArea}>
+          <View style={styles.header}>
+            <Text style={styles.title}>{labels[activeTab] || 'Home'}</Text>
+            <Button
+              variant="icon"
+              icon="settings"
+              iconSize={19}
+              onPress={onOpenSettings}
+              accessibilityLabel="Settings"
+              style={styles.iconButton}
+            />
+          </View>
 
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {children}
-        </ScrollView>
+          <ScrollView
+            ref={scrollRef}
+            style={styles.scroll}
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="always"
+            keyboardDismissMode="none"
+            scrollEventThrottle={32}
+            onScroll={(event) => {
+              scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+            }}
+          >
+            {children}
+          </ScrollView>
 
-        <View style={styles.tabBar}>
-          {tabs.map((tab) => {
-            const active = activeTab === tab.key;
+          {!keyboardVisible ? (
+            <View style={styles.tabBar}>
+              {tabs.map((tab) => {
+                const active = activeTab === tab.key;
 
-            return (
-              <Pressable
-                key={tab.key}
-                style={styles.tab}
-                onPress={() => onChangeTab(tab.key)}
-                accessibilityRole="button"
-                accessibilityLabel={tab.label}
-              >
-                <MaterialIcons
-                  name={tab.icon}
-                  size={22}
-                  color={active ? colors.primary : colors.onSurfaceVariant}
-                />
-                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{tab.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      </SafeAreaView>
+                return (
+                  <Pressable
+                    key={tab.key}
+                    style={styles.tab}
+                    onPress={() => onChangeTab(tab.key)}
+                    accessibilityRole="button"
+                    accessibilityLabel={tab.label}
+                  >
+                    <MaterialIcons
+                      name={tab.icon}
+                      size={22}
+                      color={active ? colors.primary : colors.onSurfaceVariant}
+                    />
+                    <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{tab.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </SafeAreaView>
+      </KeyboardAvoidingView>
     </SafeAreaProvider>
   );
 }
@@ -98,6 +214,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'transparent',
   },
+  root: {
+    flex: 1,
+    backgroundColor: colors.surface,
+  },
+  scroll: { flex: 1 },
   content: {
     width: '100%',
     maxWidth: 540,

@@ -25,6 +25,7 @@
     },
     "android": {
       "package": "com.replog.app",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#0b1016",
         "foregroundImage": "./assets/android-icon-foreground.png",
