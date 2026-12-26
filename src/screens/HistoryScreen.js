@@ -20,6 +20,7 @@ import {
   typography,
 } from "../constants/theme";
 import { OverflowMenu } from "../components/OverflowMenu";
+import { WorkoutAnalysisModal } from "../components/WorkoutAnalysisModal";
 import {
   createTemplateFromWorkout,
   deleteCompletedWorkout,
@@ -40,6 +41,7 @@ export function HistoryScreen() {
   const [editValues, setEditValues] = useState({});
   const [editError, setEditError] = useState("");
   const [savingEdits, setSavingEdits] = useState(false);
+  const [analysisWorkoutId, setAnalysisWorkoutId] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -183,14 +185,19 @@ export function HistoryScreen() {
 
       <View style={styles.weekStrip}>
         <Text style={styles.sectionLabel}>7-DAY</Text>
-        <View style={styles.weekBars}>
-          {model.weekActivity.map((height, index) => (
+        <View style={styles.weekDots}>
+          {model.weekActivity.map((level, index) => (
             <View
               key={index}
               style={[
-                styles.weekBar,
-                height > 0 && styles.weekBarActive,
-                { height: 4 + Math.round(height * 14) },
+                styles.weekDot,
+                level > 0 && styles.weekDotActive,
+                {
+                  width: level > 0 ? 6 + Math.round(level * 4) : 5,
+                  height: level > 0 ? 6 + Math.round(level * 4) : 5,
+                  borderRadius: 6,
+                  opacity: level > 0 ? 0.5 + level * 0.5 : 1,
+                },
               ]}
             />
           ))}
@@ -251,6 +258,7 @@ export function HistoryScreen() {
             onEdit={() => handleEditSession(session)}
             onDelete={() => handleDeleteSession(session)}
             onSaveTemplate={() => handleSaveTemplate(session)}
+            onAnalyze={() => setAnalysisWorkoutId(session.id)}
           />
         ))
       )}
@@ -261,6 +269,12 @@ export function HistoryScreen() {
           <Text style={styles.toastText}>{toast}</Text>
         </View>
       ) : null}
+
+      <WorkoutAnalysisModal
+        visible={Boolean(analysisWorkoutId)}
+        workoutId={analysisWorkoutId}
+        onClose={() => setAnalysisWorkoutId(null)}
+      />
 
       <Modal
         visible={calendarOpen}
@@ -429,6 +443,7 @@ function SessionCard({
   onEdit,
   onDelete,
   onSaveTemplate,
+  onAnalyze,
 }) {
   return (
     <View style={styles.sessionCard}>
@@ -506,19 +521,34 @@ function SessionCard({
             color={colors.onSurfaceVariant}
           />
         </Pressable>
-        <Pressable
-          style={styles.repeatButton}
-          onPress={onRepeat}
-          accessibilityRole="button"
-          accessibilityLabel={`Repeat workout from ${session.dateLabel}`}
-        >
-          <MaterialIcons
-            name="replay"
-            size={14}
-            color={colors.onSurfaceVariant}
-          />
-          <Text style={styles.repeatText}>Repeat</Text>
-        </Pressable>
+        <View style={styles.sessionActionGroup}>
+          <Pressable
+            style={styles.analyzeButton}
+            onPress={onAnalyze}
+            accessibilityRole="button"
+            accessibilityLabel={`Analyze workout from ${session.dateLabel}`}
+          >
+            <MaterialIcons
+              name="insights"
+              size={14}
+              color={colors.secondary}
+            />
+            <Text style={styles.analyzeText}>Analyze</Text>
+          </Pressable>
+          <Pressable
+            style={styles.repeatButton}
+            onPress={onRepeat}
+            accessibilityRole="button"
+            accessibilityLabel={`Repeat workout from ${session.dateLabel}`}
+          >
+            <MaterialIcons
+              name="replay"
+              size={14}
+              color={colors.onSurfaceVariant}
+            />
+            <Text style={styles.repeatText}>Repeat</Text>
+          </Pressable>
+        </View>
       </View>
 
       {expanded ? (
@@ -731,20 +761,18 @@ const styles = StyleSheet.create({
     color: colors.outline,
     letterSpacing: 0.6,
   },
-  weekBars: {
+  weekDots: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    justifyContent: "center",
+    gap: 7,
     height: 20,
   },
-  weekBar: {
-    flex: 1,
-    maxWidth: 18,
-    borderRadius: 2,
+  weekDot: {
     backgroundColor: colors.surfaceHigh,
   },
-  weekBarActive: { backgroundColor: colors.primary },
+  weekDotActive: { backgroundColor: colors.primary },
   weekAverage: {
     ...typography.label,
     fontSize: 10,
@@ -856,6 +884,24 @@ const styles = StyleSheet.create({
     ...typography.label,
     fontSize: 11,
     color: colors.onSurfaceVariant,
+  },
+  sessionActionGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  analyzeButton: {
+    minHeight: 32,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 6,
+    borderRadius: radius.sm,
+  },
+  analyzeText: {
+    ...typography.label,
+    fontSize: 11,
+    color: colors.secondary,
   },
   repeatButton: {
     minHeight: 32,

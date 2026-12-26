@@ -1,9 +1,33 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { Button } from '../components/Button';
-import { colors, radius, spacing, typography } from '../constants/theme';
-import { addExerciseToActiveWorkout, completeTrainingGoal, createTrainingGoal, getGoalSummary, getProgressSummary } from '../services/workoutService';
+import { AreaChart, LineChart, ScatterChart, Sparkline } from '../components/Charts';
+import { WorkoutAnalysisModal } from '../components/WorkoutAnalysisModal';
+import {
+  colors,
+  radius,
+  spacing,
+  trackingModeStyle,
+  typography,
+} from '../constants/theme';
+import { getRecentWorkouts } from '../services/analysisService';
+import {
+  addExerciseToActiveWorkout,
+  completeTrainingGoal,
+  createTrainingGoal,
+  getGoalSummary,
+  getProgressSummary,
+} from '../services/workoutService';
 
 const PROGRESS_RANGES = ['7D', '30D', '90D'];
 
@@ -13,13 +37,14 @@ export function ProgressScreen({ onStartWorkout }) {
   const [goals, setGoals] = useState([]);
   const [selectedRange, setSelectedRange] = useState('30D');
   const [viewMode, setViewMode] = useState('overview');
-  const [selectedChartIndex, setSelectedChartIndex] = useState(null);
   const [selectedExerciseId, setSelectedExerciseId] = useState(null);
   const [exercisePickerOpen, setExercisePickerOpen] = useState(false);
   const [weeklyGoal, setWeeklyGoal] = useState('4');
   const [goalError, setGoalError] = useState('');
   const [actionError, setActionError] = useState('');
-  const chartAnimation = useRef(new Animated.Value(1)).current;
+  const [recentWorkouts, setRecentWorkouts] = useState([]);
+  const [recentWorkoutsError, setRecentWorkoutsError] = useState('');
+  const [analysisWorkoutId, setAnalysisWorkoutId] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -45,6 +70,25 @@ export function ProgressScreen({ onStartWorkout }) {
     getGoalSummary()
       .then((nextGoals) => mounted && setGoals(nextGoals))
       .catch((error) => mounted && setGoalError(error.message));
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    getRecentWorkouts(5)
+      .then((rows) => {
+        if (mounted) {
+          setRecentWorkouts(rows);
+          setRecentWorkoutsError('');
+        }
+      })
+      .catch((error) => {
+        if (mounted) {
+          setRecentWorkoutsError(error.message);
+        }
+      });
     return () => {
       mounted = false;
     };
@@ -94,31 +138,48 @@ export function ProgressScreen({ onStartWorkout }) {
   const featured = summary?.exerciseProgress?.find((exercise) => exercise.id === selectedExerciseId)
     || summary?.exerciseProgress?.[0]
     || null;
-  const maxVolume = useMemo(() => {
-    if (!summary?.exerciseProgress?.length) return 1;
-    return Math.max(...summary.exerciseProgress.map((row) => Number(row.volume_kg || 0)), 1);
-  }, [summary]);
-  const chartRows = viewMode === 'overview' ? summary?.recentVolume || [] : summary?.exerciseHistory || [];
-  const maxChartValue = Math.max(
-    ...chartRows.map((row) => Number(viewMode === 'overview' ? row.volume_kg : row.best_weight_kg) || 0),
-    0,
+  const featuredMode = featured?.tracking_mode || 'weighted';
+  const featuredModeInfo = trackingModeStyle[featuredMode] || trackingModeStyle.weighted;
+
+  const overviewChartData = useMemo(
+    () =>
+      (summary?.recentVolume || []).map((row) => ({
+        label: row.label,
+        title: row.title || row.label,
+        subtitle: `${formatWeight(row.volume_kg)} kg total volume`,
+        value: Number(row.volume_kg || 0),
+      })),
+    [summary],
   );
-  const selectedChartRow = selectedChartIndex === null ? null : chartRows[selectedChartIndex];
 
-  useEffect(() => {
-    chartAnimation.setValue(0);
-    const animation = Animated.timing(chartAnimation, {
-      toValue: 1,
-      duration: 460,
-      useNativeDriver: false,
+  const exerciseHistoryData = useMemo(() => {
+    let runningBest = null;
+    const rows = summary?.exerciseHistory || [];
+    return rows.map((row, index) => {
+      const value = Number(row.value || 0);
+      const isPr = runningBest !== null && value > runningBest;
+      if (runningBest === null || value > runningBest) {
+        runningBest = value;
+      }
+      return {
+        label: row.label,
+        title: row.title || row.label,
+        subtitle: formatHistorySubtitle(featuredMode, row),
+        value,
+        isPr,
+        isCurrent: index === rows.length - 1,
+        currentTag: 'LATEST',
+      };
     });
-    animation.start();
-    return () => animation.stop();
-  }, [chartAnimation, chartRows]);
+  }, [featuredMode, summary]);
 
-  useEffect(() => {
-    setSelectedChartIndex(null);
-  }, [selectedRange, selectedExerciseId, viewMode]);
+  const exerciseScatterPoints = useMemo(
+    () =>
+      (summary?.exerciseSetScatter || []).map((row, index) =>
+        buildProgressSetPoint(featuredMode, row, index),
+      ),
+    [featuredMode, summary],
+  );
 
   if (!summary) {
     return (
@@ -204,94 +265,94 @@ export function ProgressScreen({ onStartWorkout }) {
       ) : (
         <View style={styles.bentoRow}>
           <MetricCard
-            label="Est. 1RM"
-            value={featured && featured.tracking_mode === 'weighted' ? `${estimateOneRepMax(featured)}kg` : '—'}
-            trend="+ calc"
+            label={featuredPrimaryLabel(featuredMode)}
+            value={featured ? formatFeaturedPrimary(featured, featuredMode) : '—'}
+            trend="best"
           />
-          <MetricCard label="Best Set" value={featured ? formatBestSet(featured) : '—'} trend="PR" />
+          <MetricCard label="Best Set" value={featured ? formatBestSet(featured) : '—'} trend="top" />
           <MetricCard label="Completed Sets" value={String(featured?.completed_sets || 0)} trend="logged" />
         </View>
       )}
 
       <View style={styles.chartCard}>
         <View style={styles.rowBetween}>
-          <View>
+          <View style={styles.flex}>
             <Text style={styles.cardTitle}>
-              {viewMode === 'overview' ? 'Workout Volume' : `${featured?.name || 'Exercise'} Progression`}
+              {viewMode === 'overview' ? 'Workout Volume Trend' : `${featured?.name || 'Exercise'} History`}
             </Text>
             <Text style={styles.subtle}>
-              {viewMode === 'overview' ? 'Total volume per completed workout' : 'Best completed-set weight per workout'}
+              {viewMode === 'overview'
+                ? 'Total volume per completed workout. Tap a point to inspect it.'
+                : describeExerciseMetric(featuredMode)}
             </Text>
           </View>
-          <Text style={styles.primaryBadge}>{chartRows.length} pts</Text>
-        </View>
-        {selectedChartRow ? (
-          <View style={styles.chartTooltip} accessibilityLiveRegion="polite">
-            <Text style={styles.tooltipDate}>{selectedChartRow.label}</Text>
-            <Text style={styles.tooltipValue}>
-              {formatChartTooltipValue(viewMode, selectedChartRow, featured?.tracking_mode)}
-            </Text>
-          </View>
-        ) : null}
-        {chartRows.length ? (
-          <View style={styles.chartContent}>
-            <View style={styles.axisLabels}>
-              <Text style={styles.axisLabel}>{formatWeight(maxChartValue)} kg</Text>
-              <Text style={styles.axisLabel}>0</Text>
-            </View>
-            <View style={styles.chartColumn}>
-              <View style={styles.chartArea}>
-                <View pointerEvents="none" style={[styles.gridLine, styles.gridTop]} />
-                <View pointerEvents="none" style={[styles.gridLine, styles.gridMiddle]} />
-                <View pointerEvents="none" style={[styles.gridLine, styles.gridBottom]} />
-                {chartRows.map((row, index) => {
-                  const value = Number(viewMode === 'overview' ? row.volume_kg : row.best_weight_kg) || 0;
-                  const highlighted = value > 0 && value === maxChartValue;
-                  const isToday = new Date(row.finished_at).toDateString() === new Date().toDateString();
-                  const selected = index === selectedChartIndex;
-                  const barHeight = value > 0 ? Math.max(6, (value / (maxChartValue || 1)) * 116) : 0;
-                  return (
-                    <Pressable
-                      key={row.workout_id || row.finished_at}
-                      style={styles.barTouch}
-                      onPress={() => setSelectedChartIndex(index)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${row.label}: ${formatChartValue(value)} kilograms`}
-                      accessibilityState={{ selected }}
-                    >
-                      <Animated.View
-                        style={[
-                          styles.bar,
-                          (highlighted || isToday || selected) ? styles.barHighlight : styles.barMuted,
-                          {
-                            height: chartAnimation.interpolate({
-                              inputRange: [0, 1],
-                              outputRange: [0, barHeight],
-                            }),
-                          },
-                        ]}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <View style={styles.barLabels}>
-                {chartRows.map((row) => (
-                  <Text key={`label-${row.workout_id || row.finished_at}`} style={styles.barLabel} numberOfLines={1}>
-                    {row.label}
-                  </Text>
-                ))}
-              </View>
-            </View>
-          </View>
-        ) : (
-          <Text style={styles.subtle}>
-            {viewMode === 'overview'
-              ? 'Finish workouts in this date range to build the chart.'
-              : 'No completed sets for this exercise in the selected date range.'}
+          <Text style={styles.primaryBadge}>
+            {(viewMode === 'overview' ? overviewChartData : exerciseHistoryData).length} pts
           </Text>
+        </View>
+        {viewMode === 'overview' ? (
+          <>
+            <AreaChart
+              data={overviewChartData}
+              height={194}
+              color={colors.primary}
+              formatValue={(value) => `${formatWeight(value)} kg`}
+              formatAxis={formatCompact}
+              emptyText="Finish workouts in this date range to build the trend."
+            />
+            {overviewChartData.length ? (
+              <Text style={styles.chartHint}>Area line · volume in kilograms across sessions</Text>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <LineChart
+              data={exerciseHistoryData}
+              height={194}
+              color={featuredModeInfo.color}
+              formatValue={(value) => formatHistoryValue(featuredMode, value)}
+              formatAxis={formatCompact}
+              emptyText="No completed sets for this exercise in the selected date range."
+            />
+            {exerciseHistoryData.length ? (
+              <View style={styles.legendRow}>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: colors.secondary }]} />
+                  <Text style={styles.chartHint}>PR marker</Text>
+                </View>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: featuredModeInfo.color }]} />
+                  <Text style={styles.chartHint}>Workout point</Text>
+                </View>
+              </View>
+            ) : null}
+          </>
         )}
       </View>
+
+      {viewMode === 'exercise' && featured ? (
+        <View style={styles.chartCard}>
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={styles.cardTitle}>Set Distribution</Text>
+              <Text style={styles.subtle}>{describeSetScatter(featuredMode)}</Text>
+            </View>
+            <Text style={styles.primaryBadge}>{exerciseScatterPoints.length} sets</Text>
+          </View>
+          <ScatterChart
+            points={exerciseScatterPoints}
+            height={186}
+            color={featuredModeInfo.color}
+            formatValue={(value) => formatScatterValue(featuredMode, value)}
+            formatAxis={formatCompact}
+            formatX={(value, point) => point.xLabel || `S${value}`}
+            emptyText="Complete sets in this exercise to plot set distribution."
+          />
+          {exerciseScatterPoints.length ? (
+            <Text style={styles.chartHint}>Scatter · every completed set in the selected range</Text>
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={styles.guidanceCard}>
         <View style={styles.inlineTop}>
@@ -305,7 +366,7 @@ export function ProgressScreen({ onStartWorkout }) {
             </View>
             <Text style={styles.subtle}>
               {featured
-                ? `${featured.name} has ${featured.completed_sets} completed sets and ${formatWeight(featured.volume_kg)} kg total volume.`
+                ? formatExerciseSummary(featured)
                 : 'Complete sets in an active workout to unlock data-driven target suggestions.'}
             </Text>
           </View>
@@ -361,27 +422,70 @@ export function ProgressScreen({ onStartWorkout }) {
 
       <View style={styles.card}>
         <View style={styles.rowBetween}>
+          <View style={styles.flex}>
+            <Text style={styles.cardTitle}>Workout Analysis</Text>
+            <Text style={styles.subtle}>Session curves, per-exercise PR comparison and set progression.</Text>
+          </View>
+          <Text style={styles.primaryBadge}>{recentWorkouts.length}</Text>
+        </View>
+        {recentWorkoutsError ? <Text style={styles.errorText}>{recentWorkoutsError}</Text> : null}
+        {!recentWorkouts.length ? (
+          <Text style={styles.subtle}>Finish a workout to unlock per-workout analysis.</Text>
+        ) : (
+          recentWorkouts.map((workout) => (
+            <Pressable
+              key={workout.id}
+              style={styles.analysisRow}
+              onPress={() => setAnalysisWorkoutId(workout.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Analyze workout from ${workout.dateLabel}`}
+            >
+              <View style={styles.flex}>
+                <Text style={styles.exerciseName}>{workout.dateLabel}</Text>
+                <Text style={styles.subtle} numberOfLines={1}>
+                  {workout.durationLabel} · {workout.completedSets}/{workout.totalSets} sets · {formatWeight(workout.volumeKg)} kg
+                </Text>
+              </View>
+              <View style={styles.analysisAction}>
+                <MaterialIcons name="insights" size={15} color={colors.secondary} />
+                <Text style={styles.analysisActionText}>Analyze</Text>
+              </View>
+            </Pressable>
+          ))
+        )}
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.rowBetween}>
           <Text style={styles.cardTitle}>Recent Sessions</Text>
           <Text style={styles.subtle}>{summary.exerciseProgress.length} exercises tracked</Text>
         </View>
         {!summary.exerciseProgress.length ? (
           <StateCard title="No completed sets" body="Progress appears after finished workouts with checked sets." />
         ) : (
-          summary.exerciseProgress.map((exercise) => (
-            <View key={exercise.id} style={styles.progressRow}>
-              <View style={styles.rowBetween}>
-                <View style={styles.flex}>
-                  <Text style={styles.exerciseName}>{exercise.name}</Text>
-                  <Text style={styles.subtle}>{exercise.muscle_group}</Text>
+          summary.exerciseProgress.map((exercise) => {
+            const mode = exercise.tracking_mode || 'weighted';
+            const modeInfo = trackingModeStyle[mode] || trackingModeStyle.weighted;
+            return (
+              <View key={exercise.id} style={styles.progressRow}>
+                <View style={styles.rowBetween}>
+                  <View style={styles.flex}>
+                    <Text style={styles.exerciseName}>{exercise.name}</Text>
+                    <Text style={styles.subtle}>{exercise.muscle_group}</Text>
+                  </View>
+                  <Text style={[styles.bestText, { color: modeInfo.color }]}>{formatBestMetric(exercise)}</Text>
                 </View>
-                <Text style={styles.bestText}>{formatBestMetric(exercise)}</Text>
+                <View style={styles.sparkWrap}>
+                  <Sparkline
+                    data={(exercise.trend || []).map((point) => point.value)}
+                    height={38}
+                    color={modeInfo.color}
+                  />
+                </View>
+                <Text style={styles.subtle}>{formatVolumeLabel(exercise)}</Text>
               </View>
-              <View style={styles.track}>
-                <View style={[styles.fill, { width: `${Math.max(4, (Number(exercise.volume_kg || 0) / maxVolume) * 100)}%` }]} />
-              </View>
-              <Text style={styles.subtle}>{formatVolumeLabel(exercise)}</Text>
-            </View>
-          ))
+            );
+          })
         )}
       </View>
 
@@ -392,6 +496,12 @@ export function ProgressScreen({ onStartWorkout }) {
         onPress={handleLogFeaturedExercise}
         disabled={!featured}
         style={styles.logButton}
+      />
+
+      <WorkoutAnalysisModal
+        visible={Boolean(analysisWorkoutId)}
+        workoutId={analysisWorkoutId}
+        onClose={() => setAnalysisWorkoutId(null)}
       />
 
       <Modal
@@ -454,7 +564,7 @@ function MetricCard({ label, value, trend }) {
   return (
     <View style={styles.metricCard}>
       <Text style={styles.metricLabel}>{label}</Text>
-      <Text style={styles.metricValue}>{value}</Text>
+      <Text style={styles.metricValue} numberOfLines={1}>{value}</Text>
       <Text style={styles.primaryLabel}>{trend}</Text>
     </View>
   );
@@ -470,13 +580,43 @@ function StateCard({ title, body, loading }) {
   );
 }
 
+function featuredPrimaryLabel(mode) {
+  if (mode === 'reps') {
+    return 'Best Reps';
+  }
+  if (mode === 'timed') {
+    return 'Best Hold';
+  }
+  return 'Est. 1RM';
+}
+
+function formatFeaturedPrimary(exercise, mode) {
+  if (mode === 'reps') {
+    return `${exercise.best_reps || 0} reps`;
+  }
+  if (mode === 'timed') {
+    return formatDuration(exercise.best_duration_seconds);
+  }
+  const e1rm = Number(exercise.best_e1rm || 0) || estimateOneRepMax(exercise);
+  return `${formatWeight(e1rm)} kg`;
+}
+
 function estimateOneRepMax(exercise) {
-  if (!exercise?.best_weight_kg || !exercise?.best_reps) return '0';
-  return formatWeight(Number(exercise.best_weight_kg) * (1 + Number(exercise.best_reps) / 30));
+  if (!exercise?.best_weight_kg || !exercise?.best_reps) return 0;
+  return Number(exercise.best_weight_kg) * (1 + Number(exercise.best_reps) / 30);
+}
+
+function estimateSetOneRepMax(weightKg, reps) {
+  const weight = Number(weightKg || 0);
+  const count = Number(reps || 0);
+  if (!Number.isFinite(weight) || !Number.isFinite(count) || weight <= 0 || count <= 0) {
+    return 0;
+  }
+  return weight * (1 + count / 30);
 }
 
 function formatDuration(seconds) {
-  const total = Math.max(0, Number(seconds || 0));
+  const total = Math.max(0, Math.round(Number(seconds || 0)));
   const minutes = Math.floor(total / 60);
   const secs = total % 60;
   return `${minutes}:${String(secs).padStart(2, '0')}`;
@@ -490,7 +630,7 @@ function formatBestSet(exercise) {
   if (mode === 'timed') {
     return formatDuration(exercise.best_duration_seconds);
   }
-  return `${formatWeight(exercise.best_weight_kg)} x ${exercise.best_reps || 0}`;
+  return `${formatWeight(exercise.best_weight_kg)}kg × ${exercise.best_reps || 0}`;
 }
 
 function formatBestMetric(exercise) {
@@ -507,26 +647,116 @@ function formatBestMetric(exercise) {
 function formatVolumeLabel(exercise) {
   const mode = exercise.tracking_mode || 'weighted';
   if (mode === 'timed') {
-    return `${exercise.completed_sets} sets - ${formatDuration(exercise.total_duration_seconds)} total time`;
+    return `${exercise.completed_sets} sets · ${formatDuration(exercise.total_duration_seconds)} total time`;
   }
   if (mode === 'reps') {
-    return `${exercise.completed_sets} sets logged`;
+    return `${exercise.completed_sets} sets · ${Math.round(Number(exercise.total_reps || 0))} total reps`;
   }
-  return `${exercise.completed_sets} sets - ${formatWeight(exercise.volume_kg)} kg total volume`;
+  return `${exercise.completed_sets} sets · ${formatWeight(exercise.volume_kg)} kg total volume`;
 }
 
-function formatChartTooltipValue(viewMode, row) {
-  if (viewMode === 'overview') {
-    return `${formatChartValue(row.volume_kg)} kg`;
-  }
-  const mode = row.tracking_mode || 'weighted';
-  if (mode === 'reps') {
-    return `${row.best_weight_kg || 0} kg x ${row.best_reps || 0} reps`;
-  }
+function formatExerciseSummary(exercise) {
+  const mode = exercise.tracking_mode || 'weighted';
   if (mode === 'timed') {
-    return `${formatDuration(row.best_duration_seconds)}`;
+    return `${exercise.name} has ${exercise.completed_sets} completed sets, ${formatDuration(exercise.total_duration_seconds)} total hold time and a best hold of ${formatDuration(exercise.best_duration_seconds)}.`;
   }
-  return `${formatChartValue(row.best_weight_kg)} kg`;
+  if (mode === 'reps') {
+    return `${exercise.name} has ${exercise.completed_sets} completed sets, ${Math.round(Number(exercise.total_reps || 0))} total reps and a best set of ${exercise.best_reps || 0} reps.`;
+  }
+  return `${exercise.name} has ${exercise.completed_sets} completed sets, ${formatWeight(exercise.volume_kg)} kg total volume and a best set of ${formatWeight(exercise.best_weight_kg)} kg × ${exercise.best_reps || 0}.`;
+}
+
+function describeExerciseMetric(mode) {
+  if (mode === 'weighted') {
+    return 'Estimated 1RM per workout from the best completed set. Amber dots mark new PRs.';
+  }
+  if (mode === 'reps') {
+    return 'Best completed set in reps per workout. Amber dots mark new PRs.';
+  }
+  return 'Longest completed hold per workout. Amber dots mark new PRs.';
+}
+
+function describeSetScatter(mode) {
+  if (mode === 'weighted') {
+    return 'Weight in kilograms for every completed set across the range.';
+  }
+  if (mode === 'reps') {
+    return 'Reps for every completed set across the range.';
+  }
+  return 'Hold duration for every completed set across the range.';
+}
+
+function formatHistoryValue(mode, value) {
+  if (mode === 'weighted') {
+    return `${formatWeight(value)} kg`;
+  }
+  if (mode === 'reps') {
+    return `${Math.round(Number(value || 0))} reps`;
+  }
+  return formatDuration(value);
+}
+
+function formatHistorySubtitle(mode, row) {
+  if (mode === 'weighted') {
+    return `${formatWeight(row.bestWeightKg)} kg × ${row.bestReps || 0} reps · Est. 1RM ${formatWeight(row.value)} kg`;
+  }
+  if (mode === 'reps') {
+    return `Best set ${row.bestReps || 0} reps`;
+  }
+  return `Best hold ${formatDuration(row.bestDurationSeconds)}`;
+}
+
+function formatScatterValue(mode, value) {
+  if (mode === 'weighted') {
+    return `${formatWeight(value)} kg`;
+  }
+  if (mode === 'reps') {
+    return `${Math.round(Number(value || 0))} reps`;
+  }
+  return formatDuration(value);
+}
+
+function buildProgressSetPoint(mode, row, index) {
+  const date = new Date(row.finishedAt);
+  const dateLabel = date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+  const setNumber = row.setNumber || index + 1;
+  const title = `${dateLabel} · Set ${setNumber}`;
+  const xLabel = `S${setNumber}`;
+  if (mode === 'weighted') {
+    const e1rm = estimateSetOneRepMax(row.weightKg, row.reps);
+    return {
+      x: index + 1,
+      y: row.weightKg,
+      value: row.weightKg,
+      label: xLabel,
+      xLabel,
+      title,
+      subtitle: `${formatWeight(row.weightKg)} kg × ${row.reps} reps · Est. 1RM ${formatWeight(e1rm)} kg`,
+    };
+  }
+  if (mode === 'reps') {
+    return {
+      x: index + 1,
+      y: row.reps,
+      value: row.reps,
+      label: xLabel,
+      xLabel,
+      title,
+      subtitle: `${row.reps} reps completed`,
+    };
+  }
+  return {
+    x: index + 1,
+    y: row.durationSeconds,
+    value: row.durationSeconds,
+    label: xLabel,
+    xLabel,
+    title,
+    subtitle: `${formatDuration(row.durationSeconds)} hold`,
+  };
 }
 
 function formatWeight(weight) {
@@ -534,8 +764,21 @@ function formatWeight(weight) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
-function formatChartValue(value) {
-  return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value || 0));
+function formatCompact(value) {
+  const number = Number(value || 0);
+  if (Math.abs(number) >= 1000000) {
+    return `${(number / 1000000).toFixed(1)}M`;
+  }
+  if (Math.abs(number) >= 10000) {
+    return `${Math.round(number / 1000)}k`;
+  }
+  if (Math.abs(number) >= 1000) {
+    return `${(number / 1000).toFixed(1)}k`;
+  }
+  if (Number.isInteger(number)) {
+    return String(number);
+  }
+  return String(Math.round(number * 10) / 10);
 }
 
 const styles = StyleSheet.create({
@@ -544,16 +787,16 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   inlineTop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
-  flex: { flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
   heading: { ...typography.headlineLarge, color: colors.onSurface },
-  liveBadge: { ...typography.label, color: colors.onSurfaceVariant, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.surfaceHigh, textTransform: 'uppercase' },
+  liveBadge: { ...typography.label, color: colors.onSurfaceVariant, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: 999, backgroundColor: colors.surfaceHigh, textTransform: 'uppercase', overflow: 'hidden' },
   segment: { flexDirection: 'row', padding: 4, borderRadius: radius.xl, backgroundColor: colors.surfaceLow },
   segmentOption: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.xs, borderRadius: radius.lg, paddingHorizontal: spacing.xs },
   segmentOptionText: { ...typography.label, color: colors.onSurfaceVariant, textAlign: 'center' },
   segmentActive: { backgroundColor: colors.surfaceHighest },
   segmentActiveText: { ...typography.label, color: colors.primary },
   heroCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
-  muscleBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: 'rgba(181, 239, 104, 0.12)', textTransform: 'uppercase' },
+  muscleBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: 'rgba(181, 239, 104, 0.12)', textTransform: 'uppercase', overflow: 'hidden' },
   subtle: { ...typography.caption, color: colors.onSurfaceVariant },
   heroTitle: { ...typography.headline, color: colors.onSurface, marginTop: 4 },
   iconButton: { width: 44, height: 44 },
@@ -563,40 +806,28 @@ const styles = StyleSheet.create({
   rangeText: { ...typography.label, color: colors.onSurfaceVariant },
   rangeTextActive: { color: colors.onPrimary },
   bentoRow: { flexDirection: 'row', gap: spacing.sm },
-  metricCard: { flex: 1, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
-  metricLabel: { ...typography.label, color: colors.onSurfaceVariant },
-  metricValue: { ...typography.metricSmall, fontSize: 18, lineHeight: 24, color: colors.onSurface, marginTop: spacing.xs },
-  primaryLabel: { ...typography.label, color: colors.primary, marginTop: spacing.sm },
+  metricCard: { flex: 1, minWidth: 0, padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border },
+  metricLabel: { ...typography.label, fontSize: 10, color: colors.onSurfaceVariant },
+  metricValue: { ...typography.metricSmall, fontSize: 16, lineHeight: 23, color: colors.onSurface, marginTop: spacing.xs },
+  primaryLabel: { ...typography.label, fontSize: 10, color: colors.primary, marginTop: spacing.sm },
   chartCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
-  cardTitle: { ...typography.title, color: colors.onSurface },
-  primaryBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh },
-  chartTooltip: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, borderRadius: radius.md, backgroundColor: colors.surfaceLow },
-  tooltipDate: { ...typography.caption, color: colors.onSurfaceVariant },
-  tooltipValue: { ...typography.metricSmall, color: colors.primary },
-  chartContent: { flexDirection: 'row', gap: spacing.sm },
-  axisLabels: { height: 126, justifyContent: 'space-between' },
-  axisLabel: { ...typography.caption, fontSize: 10, color: colors.muted },
-  chartColumn: { flex: 1, minWidth: 0 },
-  chartArea: { height: 126, position: 'relative', flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: spacing.md },
-  gridLine: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: 'rgba(203, 218, 231, 0.06)' },
-  gridTop: { top: 0 },
-  gridMiddle: { top: '50%' },
-  gridBottom: { bottom: 0 },
-  barTouch: { flex: 1, height: '100%', minWidth: 0, alignItems: 'center', justifyContent: 'flex-end' },
-  bar: { width: 9, borderTopLeftRadius: 999, borderTopRightRadius: 999 },
-  barHighlight: { backgroundColor: colors.primary },
-  barMuted: { backgroundColor: colors.surfaceHighest },
-  barLabels: { flexDirection: 'row', gap: spacing.md, paddingTop: spacing.xs },
-  barLabel: { flex: 1, ...typography.caption, fontSize: 10, color: colors.muted, textAlign: 'center' },
+  cardTitle: { ...typography.title, fontSize: 16, color: colors.onSurface },
+  primaryBadge: { ...typography.label, fontSize: 10, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh, overflow: 'hidden' },
+  chartHint: { ...typography.label, fontSize: 9, lineHeight: 13, color: colors.muted },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  legendDot: { width: 7, height: 7, borderRadius: 4 },
   guidanceCard: { padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.surfaceHigh, borderWidth: 1, borderColor: colors.border },
   verifiedIcon: { width: 40, height: 40, borderRadius: radius.xl, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary },
-  darkBadge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: colors.surfaceLowest, textTransform: 'uppercase' },
+  darkBadge: { ...typography.label, fontSize: 10, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: colors.surfaceLowest, textTransform: 'uppercase', overflow: 'hidden' },
   card: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
-  progressRow: { gap: spacing.sm, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  progressRow: { gap: spacing.xs, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
   exerciseName: { ...typography.bodyStrong, color: colors.onSurface },
-  bestText: { ...typography.metricSmall, color: colors.primary },
-  track: { height: 8, borderRadius: radius.sm, backgroundColor: colors.surfaceLow, overflow: 'hidden' },
-  fill: { height: 8, borderRadius: radius.sm, backgroundColor: colors.primary },
+  bestText: { ...typography.metricSmall, fontSize: 14 },
+  sparkWrap: { marginVertical: 2 },
+  analysisRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 48, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  analysisAction: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 6, borderRadius: radius.md, backgroundColor: 'rgba(255, 185, 95, 0.1)', borderWidth: 1, borderColor: 'rgba(255, 185, 95, 0.2)' },
+  analysisActionText: { ...typography.label, fontSize: 10, color: colors.secondary },
   logButton: { width: '100%' },
   goalCreateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   goalInput: { width: 62, minHeight: 44, borderRadius: radius.lg, backgroundColor: colors.surfaceLow, color: colors.onSurface, textAlign: 'center', ...typography.metricSmall },

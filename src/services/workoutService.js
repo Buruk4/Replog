@@ -629,7 +629,9 @@ export async function getProgressSummary(range = '3M', exerciseId = null) {
         COALESCE(SUM(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.weight_kg * sets.reps ELSE 0 END), 0) AS volume_kg,
         COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.weight_kg END), 0) AS best_weight_kg,
         COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.reps END), 0) AS best_reps,
+        COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL AND sets.weight_kg > 0 AND sets.reps > 0 THEN sets.weight_kg * (1.0 + sets.reps / 30.0) ELSE 0 END), 0) AS best_e1rm,
         COALESCE(MAX(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.duration_seconds END), 0) AS best_duration_seconds,
+        COALESCE(SUM(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.reps ELSE 0 END), 0) AS total_reps,
         COALESCE(SUM(CASE WHEN sets.completed = 1 AND workout_sessions.finished_at IS NOT NULL THEN sets.duration_seconds ELSE 0 END), 0) AS total_duration_seconds
       FROM exercises
       LEFT JOIN workout_exercises ON workout_exercises.exercise_id = exercises.id
@@ -669,8 +671,10 @@ export async function getProgressSummary(range = '3M', exerciseId = null) {
             workout_sessions.id AS workout_id,
             workout_sessions.finished_at,
             MAX(sets.weight_kg) AS best_weight_kg,
+            MAX(sets.reps) AS best_reps,
             MAX(sets.duration_seconds) AS best_duration_seconds,
             MAX(sets.distance_m) AS best_distance_m,
+            MAX(CASE WHEN sets.weight_kg > 0 AND sets.reps > 0 THEN sets.weight_kg * (1.0 + sets.reps / 30.0) ELSE 0 END) AS best_e1rm,
             COALESCE(SUM(sets.weight_kg * sets.reps), 0) AS volume_kg
           FROM sets
           JOIN workout_exercises ON workout_exercises.id = sets.workout_exercise_id
@@ -687,18 +691,144 @@ export async function getProgressSummary(range = '3M', exerciseId = null) {
       )
     : [];
 
+  const progressExerciseIds = exerciseProgress.map((exercise) => exercise.id);
+  const trendRows = progressExerciseIds.length
+    ? await db.getAllAsync(
+        `
+          SELECT
+            workout_exercises.exercise_id,
+            workout_sessions.id AS workout_id,
+            workout_sessions.finished_at,
+            MAX(sets.weight_kg) AS best_weight_kg,
+            MAX(sets.reps) AS best_reps,
+            MAX(sets.duration_seconds) AS best_duration_seconds,
+            MAX(CASE WHEN sets.weight_kg > 0 AND sets.reps > 0 THEN sets.weight_kg * (1.0 + sets.reps / 30.0) ELSE 0 END) AS best_e1rm
+          FROM sets
+          JOIN workout_exercises ON workout_exercises.id = sets.workout_exercise_id
+          JOIN workout_sessions ON workout_sessions.id = workout_exercises.workout_id
+          WHERE sets.completed = 1
+            AND workout_sessions.finished_at IS NOT NULL
+            AND (? IS NULL OR workout_sessions.finished_at >= ?)
+            AND workout_exercises.exercise_id IN (${progressExerciseIds.map(() => '?').join(',')})
+          GROUP BY workout_exercises.exercise_id, workout_sessions.id
+          ORDER BY workout_sessions.finished_at ASC, workout_sessions.id ASC;
+        `,
+        [since, since, ...progressExerciseIds],
+      )
+    : [];
+
+  const trendByExercise = new Map();
+  trendRows.forEach((row) => {
+    if (!trendByExercise.has(row.exercise_id)) {
+      trendByExercise.set(row.exercise_id, []);
+    }
+    const date = new Date(row.finished_at);
+    trendByExercise.get(row.exercise_id).push({
+      workoutId: Number(row.workout_id),
+      finishedAt: row.finished_at,
+      label: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      title: date.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      bestWeightKg: Number(row.best_weight_kg || 0),
+      bestReps: Number(row.best_reps || 0),
+      bestDurationSeconds: Number(row.best_duration_seconds || 0),
+      bestE1rm: Number(row.best_e1rm || 0),
+    });
+  });
+
+  const exerciseProgressWithTrend = exerciseProgress.map((exercise) => {
+    const mode = exercise.tracking_mode || 'weighted';
+    const trend = trendByExercise.get(exercise.id) || [];
+    return {
+      ...exercise,
+      trend: trend.map((point) => ({
+        ...point,
+        value: selectProgressMetric(mode, point),
+      })),
+    };
+  });
+
+  const exerciseSetScatter = exerciseId
+    ? await db.getAllAsync(
+        `
+          SELECT
+            sets.set_number,
+            sets.weight_kg,
+            sets.reps,
+            sets.duration_seconds,
+            workout_sessions.id AS workout_id,
+            workout_sessions.finished_at
+          FROM sets
+          JOIN workout_exercises ON workout_exercises.id = sets.workout_exercise_id
+          JOIN workout_sessions ON workout_sessions.id = workout_exercises.workout_id
+          WHERE workout_exercises.exercise_id = ?
+            AND sets.completed = 1
+            AND workout_sessions.finished_at IS NOT NULL
+            AND (? IS NULL OR workout_sessions.finished_at >= ?)
+          ORDER BY workout_sessions.finished_at ASC, workout_sessions.id ASC, sets.set_number ASC, sets.id ASC;
+        `,
+        [exerciseId, since, since],
+      )
+    : [];
+
+  const exerciseHistoryWithMetrics = exerciseHistory.reverse().map((row) => {
+    const mode = exerciseProgress.find((exercise) => exercise.id === exerciseId)?.tracking_mode || 'weighted';
+    const date = new Date(row.finished_at);
+    const normalized = {
+      ...row,
+      bestWeightKg: Number(row.best_weight_kg || 0),
+      bestReps: Number(row.best_reps || 0),
+      bestDurationSeconds: Number(row.best_duration_seconds || 0),
+      bestE1rm: Number(row.best_e1rm || 0),
+      volumeKg: Number(row.volume_kg || 0),
+      title: date.toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      label: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+    };
+    return {
+      ...normalized,
+      value: selectProgressMetric(mode, normalized),
+    };
+  });
+
   return {
     totals,
-    exerciseProgress,
+    exerciseProgress: exerciseProgressWithTrend,
     recentVolume: recentVolume.reverse().map((row) => ({
       ...row,
       label: new Date(row.finished_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      title: new Date(row.finished_at).toLocaleDateString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
     })),
-    exerciseHistory: exerciseHistory.reverse().map((row) => ({
-      ...row,
-      label: new Date(row.finished_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+    exerciseHistory: exerciseHistoryWithMetrics,
+    exerciseSetScatter: exerciseSetScatter.map((row) => ({
+      workoutId: Number(row.workout_id),
+      finishedAt: row.finished_at,
+      setNumber: Number(row.set_number || 0),
+      weightKg: Number(row.weight_kg || 0),
+      reps: Number(row.reps || 0),
+      durationSeconds: Number(row.duration_seconds || 0),
     })),
   };
+}
+
+function selectProgressMetric(mode, row) {
+  if (mode === 'weighted') {
+    return Number(row.bestE1rm || row.bestWeightKg || 0);
+  }
+  if (mode === 'reps') {
+    return Number(row.bestReps || 0);
+  }
+  return Number(row.bestDurationSeconds || 0);
 }
 
 export async function getExerciseLibrarySummary() {
