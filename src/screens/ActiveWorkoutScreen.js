@@ -2,9 +2,12 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Button } from '../components/Button';
+import { WorkoutAppreciationModal } from '../components/WorkoutAppreciationModal';
 import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
 import { EXERCISE_FILTERS, matchesExerciseMuscleFilter } from '../constants/exerciseFilters';
 import { OverflowMenu } from '../components/OverflowMenu';
+import { claimWorkoutAppreciation } from '../services/motivationService';
+import { syncMotivationNotifications } from '../services/notificationService';
 import {
   addExerciseToWorkout,
   addSetToWorkoutExercise,
@@ -42,6 +45,8 @@ export function ActiveWorkoutScreen({ onBack }) {
   const [restRemaining, setRestRemaining] = useState(0);
   const [restPaused, setRestPaused] = useState(false);
   const [setTimers, setSetTimers] = useState({});
+  const [finishing, setFinishing] = useState(false);
+  const [appreciation, setAppreciation] = useState(null);
 
   const refreshWorkout = useCallback(async (workoutId) => {
     const nextWorkout = await loadWorkout(workoutId);
@@ -261,16 +266,33 @@ export function ActiveWorkoutScreen({ onBack }) {
   }
 
   async function handleFinishWorkout() {
-    if (!workout?.session?.id) {
+    if (!workout?.session?.id || finishing) {
       return;
     }
 
+    setError(null);
+    setFinishing(true);
     try {
       await finishWorkout(workout.session.id);
+      syncMotivationNotifications().catch(() => {});
+      const nextAppreciation = await claimWorkoutAppreciation(workout.session.id).catch(
+        () => null,
+      );
+      if (nextAppreciation && !nextAppreciation.alreadyShown) {
+        setAppreciation(nextAppreciation);
+        return;
+      }
       onBack();
     } catch (nextError) {
       setError(nextError);
+    } finally {
+      setFinishing(false);
     }
+  }
+
+  function handleCloseAppreciation() {
+    setAppreciation(null);
+    onBack();
   }
 
   function handleDiscardWorkout() {
@@ -491,7 +513,12 @@ export function ActiveWorkoutScreen({ onBack }) {
             <Text style={styles.cardTitle}>Strength Session</Text>
           </View>
           <View style={styles.inline}>
-            <Button title="Finish" icon="check-circle" onPress={handleFinishWorkout} />
+            <Button
+              title={finishing ? 'Saving...' : 'Finish'}
+              icon="check-circle"
+              onPress={handleFinishWorkout}
+              disabled={finishing}
+            />
             <OverflowMenu
               accessibilityLabel="Active workout options"
               options={[
@@ -605,6 +632,11 @@ export function ActiveWorkoutScreen({ onBack }) {
             setError(nextError);
           }
         }}
+      />
+      <WorkoutAppreciationModal
+        visible={Boolean(appreciation)}
+        appreciation={appreciation}
+        onClose={handleCloseAppreciation}
       />
     </View>
   );

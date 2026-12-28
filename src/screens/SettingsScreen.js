@@ -2,9 +2,11 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '../components/Button';
+import { MotivationSettingsSection } from '../components/MotivationSettingsSection';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { setDefaultRestSeconds, setWeightUnitPreference } from '../db/database';
 import { exportBackupFile, importBackupPayload, selectBackupFile } from '../services/backupService';
+import { syncMotivationNotifications } from '../services/notificationService';
 import { getSettingsSummary } from '../services/workoutService';
 
 export function SettingsScreen() {
@@ -16,6 +18,7 @@ export function SettingsScreen() {
   const [statusIsError, setStatusIsError] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [motivationRefreshKey, setMotivationRefreshKey] = useState(0);
 
   useEffect(() => {
     let mounted = true;
@@ -101,6 +104,8 @@ export function SettingsScreen() {
       }
 
       const counts = await importBackupPayload(selected.payload);
+      await syncMotivationNotifications().catch(() => {});
+      setMotivationRefreshKey((value) => value + 1);
       setSummary(await getSettingsSummary());
       setStatus(`Backup imported: ${counts.workout_sessions} workouts restored`);
     } catch (error) {
@@ -175,6 +180,8 @@ export function SettingsScreen() {
         </View>
         <SettingRow label="Smallest Increment Step" value={unit === 'kg' ? '1.25 kg' : '2.5 lb'} />
       </View>
+
+      <MotivationSettingsSection refreshKey={motivationRefreshKey} />
 
       <SectionTitle icon="palette" title="Appearance & Display" />
       <View style={styles.card}>

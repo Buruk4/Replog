@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const DATABASE_NAME = 'replog.db';
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const PREFERENCE_UNIT_KEY = 'replog.weightUnit';
 const DEFAULT_REST_SECONDS_KEY = 'replog.defaultRestSeconds';
 
@@ -225,6 +225,46 @@ export async function initializeDatabase() {
     });
   }
 
+  if (currentVersion < 6) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS motivation_preferences (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          enabled INTEGER NOT NULL DEFAULT 1,
+          daily_frequency INTEGER NOT NULL DEFAULT 3,
+          morning_enabled INTEGER NOT NULL DEFAULT 1,
+          morning_time TEXT NOT NULL DEFAULT '07:00',
+          afternoon_enabled INTEGER NOT NULL DEFAULT 1,
+          afternoon_time TEXT NOT NULL DEFAULT '14:00',
+          evening_enabled INTEGER NOT NULL DEFAULT 1,
+          evening_time TEXT NOT NULL DEFAULT '17:30',
+          appreciation_enabled INTEGER NOT NULL DEFAULT 1,
+          quiet_hours_enabled INTEGER NOT NULL DEFAULT 0,
+          quiet_hours_start TEXT NOT NULL DEFAULT '22:00',
+          quiet_hours_end TEXT NOT NULL DEFAULT '07:00',
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        INSERT OR IGNORE INTO motivation_preferences (id) VALUES (1);
+
+        CREATE TABLE IF NOT EXISTS motivation_message_history (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          message_id TEXT NOT NULL,
+          category TEXT NOT NULL,
+          message_text TEXT NOT NULL,
+          shown_at TEXT NOT NULL,
+          trigger_type TEXT NOT NULL,
+          reference_id TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_motivation_history_shown_at ON motivation_message_history(shown_at);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_motivation_history_reference ON motivation_message_history(trigger_type, reference_id) WHERE reference_id IS NOT NULL;
+        PRAGMA user_version = 6;
+      `);
+    });
+  }
+
   const savedUnit = await AsyncStorage.getItem(PREFERENCE_UNIT_KEY);
   if (!savedUnit) {
     await AsyncStorage.setItem(PREFERENCE_UNIT_KEY, 'kg');
@@ -297,4 +337,5 @@ export const schemaNotes = {
   version: SCHEMA_VERSION,
   weightStorage: 'Weights are stored canonically as kilograms in sets.weight_kg. Unit preference only changes display/input conversion.',
   trackingModes: 'exercises.tracking_mode is weighted | reps | timed (default weighted). sets.duration_seconds stores timed records; the legacy sets.distance_m column is retained for existing data but timed sets only save duration. Existing exercises and workouts default to weighted so current history keeps displaying correctly.',
+  motivation: 'motivation_preferences stores the single row (id = 1) of notification/appreciation settings. motivation_message_history records selected messages with trigger_type scheduled_notification | workout_completion and a reference_id that deduplicates each scheduled slot and each saved workout.',
 };

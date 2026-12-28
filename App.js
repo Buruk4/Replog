@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 import { AppShell } from './src/components/AppShell';
 import { colors, typography } from './src/constants/theme';
 import { initializeDatabase } from './src/db/database';
@@ -11,6 +11,7 @@ import { HomeScreen } from './src/screens/HomeScreen';
 import { ProgressScreen } from './src/screens/ProgressScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { TemplatesScreen } from './src/screens/TemplatesScreen';
+import { syncMotivationNotifications } from './src/services/notificationService';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('home');
@@ -35,6 +36,25 @@ export default function App() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (dbState.status !== 'ready') {
+      return undefined;
+    }
+
+    let previousState = AppState.currentState;
+    syncMotivationNotifications().catch(() => {});
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && previousState !== 'active') {
+        syncMotivationNotifications().catch(() => {});
+      }
+      previousState = nextState;
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [dbState.status]);
 
   const screen = useMemo(() => {
     if (activeTab === 'workout') {
