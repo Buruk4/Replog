@@ -53,8 +53,9 @@
 ### Prerequisites
 
 - Node.js and npm
-- Expo Go or an Expo development/production build
-- Android Studio / Xcode for native builds and simulators (optional)
+- EAS CLI (`npm install -g eas-cli`) and an Expo account
+- Expo Go for quick UI testing (notifications are not testable in Expo Go)
+- Android Studio / Xcode for local native builds and simulators (optional)
 
 ### Install
 
@@ -71,13 +72,42 @@ npm run ios      # Run on iOS
 npm run web      # Run in the browser
 ```
 
-### Important: Native rebuild for notifications
+### Building a Test Build (EAS)
 
-`expo-notifications` includes native code. If you are upgrading an existing installed build, create a **new native build** before testing notifications. An over-the-air update against an older binary without the native module will not work.
+`expo-notifications` includes native code and an Expo config plugin, so it cannot be tested in Expo Go. Build a new native binary with EAS:
 
+```bash
+# Android test APK (internal distribution, "preview" profile)
+eas build --platform android --profile preview
+
+# iOS test build (requires the device to be registered with EAS)
+eas build --platform ios --profile preview
+```
+
+Build profiles are defined in `eas.json`:
+
+- `preview`: internal distribution with an Android APK, used for device testing.
+- `production`: release build profile.
+
+Important notes:
+
+- The existing preview APK (built before `expo-notifications` was added) cannot be used to test notifications. Create a **new native build**; an over-the-air update against an older binary without the native module will not work.
+- Commit or save your changes before building so the build includes the latest code and schema migration v6.
 - Notifications are local device notifications only; no push server or account is required.
 - Web builds work for the core tracker, but local notifications are unavailable on web.
 - The project does not include an automated test script; use `npx expo export --platform android` or `web` for bundle checks.
+
+### Testing Notifications on a Device
+
+After installing the new build:
+
+1. Open **Settings → Motivation & Notifications** and enable daily motivation, allowing notification permission when prompted.
+2. Confirm the schedule preview, active reminder count, and recent history appear.
+3. Set an enabled time slot 1–2 minutes ahead, save/refresh the schedule, background the app, and wait for the reminder.
+4. Toggle frequency (1–3 per day), individual slots, and quiet hours to verify rescheduling without duplicates.
+5. Save a workout and confirm the appreciation modal appears once and uses the saved session stats.
+6. Save a workout earlier in the day and confirm that day's remaining reminders are skipped.
+7. Revoke notification permission in system settings and confirm the app stays usable and shows permission guidance.
 
 ## Project Structure
 
