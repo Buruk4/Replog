@@ -1,566 +1,163 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  AppState,
-  Linking,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { Button } from './Button';
-import { SectionHeader, ToggleSwitch } from './ScreenPrimitives';
+import { ActivityIndicator, Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import {
-  MOTIVATION_TRIGGER_TYPES,
-  getMotivationHistory,
-  getMotivationHistoryCount,
   getMotivationPreferences,
   updateMotivationPreferences,
 } from '../services/motivationService';
 import {
-  formatTimeLabel,
-  getCategoryLabel,
-  getMotivationScheduleInfo,
-} from '../services/motivationPlanner';
-import {
-  MOTIVATION_SCHEDULE_HORIZON_DAYS,
   getMotivationNotificationStatus,
   requestMotivationNotificationPermission,
   syncMotivationNotifications,
-  waitForMotivationNotificationSync,
 } from '../services/notificationService';
+import { Button } from './Button';
+import { SectionHeader, ToggleSwitch } from './ScreenPrimitives';
 
 export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
   const [prefs, setPrefs] = useState(null);
   const [permission, setPermission] = useState(null);
-  const [scheduledCount, setScheduledCount] = useState(0);
-  const [history, setHistory] = useState([]);
-  const [historyCount, setHistoryCount] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState('');
-  const [statusTone, setStatusTone] = useState('success');
-
-  async function refreshNotificationDetails() {
-    const [nextStatus, nextHistory, nextCount] = await Promise.all([
-      getMotivationNotificationStatus(),
-      getMotivationHistory({ limit: 3, pastOnly: true }),
-      getMotivationHistoryCount({ pastOnly: true }),
-    ]);
-    setPermission(nextStatus.permission);
-    setScheduledCount(nextStatus.scheduledCount);
-    setHistory(nextHistory);
-    setHistoryCount(nextCount);
-    return nextStatus;
-  }
 
   useEffect(() => {
     let mounted = true;
-
-    async function load() {
-      try {
-        const [nextPrefs, nextStatus, nextHistory, nextCount] = await Promise.all([
-          getMotivationPreferences(),
-          getMotivationNotificationStatus(),
-          getMotivationHistory({ limit: 3, pastOnly: true }),
-          getMotivationHistoryCount({ pastOnly: true }),
-        ]);
+    Promise.all([getMotivationPreferences(), getMotivationNotificationStatus()])
+      .then(([nextPrefs, nextStatus]) => {
         if (!mounted) {
           return;
         }
         setPrefs(nextPrefs);
         setPermission(nextStatus.permission);
-        setScheduledCount(nextStatus.scheduledCount);
-        setHistory(nextHistory);
-        setHistoryCount(nextCount);
-      } catch (error) {
-        if (mounted) {
-          setLoadError(error);
-        }
-      } finally {
+      })
+      .catch(() => {})
+      .finally(() => {
         if (mounted) {
           setLoading(false);
         }
-      }
-    }
-
-    load();
+      });
     return () => {
       mounted = false;
     };
   }, [refreshKey]);
 
-  useEffect(() => {
-    let timer = null;
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') {
-        return;
-      }
-      if (timer) {
-        clearTimeout(timer);
-      }
-      timer = setTimeout(() => {
-        waitForMotivationNotificationSync()
-          .catch(() => {})
-          .then(() => refreshNotificationDetails())
-          .catch(() => {});
-      }, 0);
-    });
-    return () => {
-      if (timer) {
-        clearTimeout(timer);
-      }
-      subscription.remove();
-    };
-  }, []);
-
-  async function persistChanges(changes, options = {}) {
-    if (saving) {
-      return null;
+  async function handleToggleReminders() {
+    if (!prefs || saving) {
+      return;
     }
-
     setSaving(true);
     setStatus('');
     try {
-      const saved = await updateMotivationPreferences(changes);
-
-      if (options.reschedule === false) {
-        setPrefs(saved);
-        setStatus(options.successText || 'Motivation preference saved.');
-        setStatusTone('success');
-        return saved;
-      }
-
+      const nextEnabled = !prefs.enabled;
+      const saved = await updateMotivationPreferences({ enabled: nextEnabled });
       setPrefs(saved);
       const syncStatus = await syncMotivationNotifications({
-        requestPermission: Boolean(options.requestPermission),
+        requestPermission: nextEnabled,
       });
-      const details = await refreshNotificationDetails();
-      const effectiveStatus = {
-        ...syncStatus,
-        permission: syncStatus.permission || details.permission,
-        scheduledCount:
-          typeof syncStatus.scheduledCount === 'number'
-            ? syncStatus.scheduledCount
-            : details.scheduledCount,
-      };
-      const { message, tone } = describeSyncStatus(saved, effectiveStatus);
-      setStatus(message);
-      setStatusTone(tone);
-      return saved;
+      if (syncStatus.permission) {
+        setPermission(syncStatus.permission);
+      }
+      if (!nextEnabled) {
+        setStatus('Workout reminders turned off.');
+      } else if (!syncStatus.permission?.granted && syncStatus.status !== 'unsupported') {
+        setStatus('Allow notifications in system settings to receive reminders.');
+      } else {
+        setStatus('Workout reminders enabled.');
+      }
     } catch (error) {
-      setStatus(error?.message || 'Could not save motivation settings.');
-      setStatusTone('error');
-      return null;
+      setStatus(error?.message || 'Could not update reminders.');
     } finally {
       setSaving(false);
     }
-  }
-
-  async function handleToggle(field, value, options = {}) {
-    await persistChanges({ [field]: value }, options);
   }
 
   async function handlePermissionAction() {
     if (!permission?.supported || saving) {
       return;
     }
-
     if (permission.canAskAgain || permission.status === 'undetermined') {
       setSaving(true);
-      setStatus('');
       try {
         const nextPermission = await requestMotivationNotificationPermission();
         setPermission(nextPermission);
-        let syncStatus = null;
-        if (prefs?.enabled) {
-          syncStatus = await syncMotivationNotifications();
+        if (prefs?.enabled && nextPermission.granted) {
+          await syncMotivationNotifications();
+          setStatus('Notifications enabled.');
         }
-        await refreshNotificationDetails();
-        if (syncStatus) {
-          const { message, tone } = describeSyncStatus(prefs, syncStatus);
-          setStatus(message);
-          setStatusTone(tone);
-        } else {
-          setStatus(
-            nextPermission.granted
-              ? 'Notifications are allowed. Turn on daily motivation to schedule reminders.'
-              : 'Notification permission was not granted. RepLog still works normally.',
-          );
-          setStatusTone(nextPermission.granted ? 'success' : 'warning');
-        }
-      } catch (error) {
-        setStatus(error?.message || 'Could not update notification permission.');
-        setStatusTone('error');
       } finally {
         setSaving(false);
       }
       return;
     }
-
-    try {
-      await Linking.openSettings();
-    } catch {
-      setStatus('Open your device settings and allow notifications for RepLog.');
-      setStatusTone('warning');
-    }
+    Linking.openSettings().catch(() => {});
   }
 
-  async function handleRefreshSchedule() {
-    if (!prefs || saving) {
-      return;
-    }
-
-    setSaving(true);
-    setStatus('');
-    try {
-      const syncStatus = await syncMotivationNotifications({
-        requestPermission:
-          prefs.enabled && !permission?.granted && Boolean(permission?.canAskAgain),
-      });
-      await refreshNotificationDetails();
-      const { message, tone } = describeSyncStatus(prefs, syncStatus);
-      setStatus(message);
-      setStatusTone(tone);
-    } catch (error) {
-      setStatus(error?.message || 'Could not refresh the reminder schedule.');
-      setStatusTone('error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (loading) {
+  if (loading || !prefs) {
     return (
       <View style={styles.loadingCard}>
         <ActivityIndicator color={colors.primary} />
-        <Text style={styles.subtle}>Loading motivation settings</Text>
       </View>
     );
   }
 
-  if (loadError || !prefs) {
-    return (
-      <View style={styles.loadingCard}>
-        <Text style={styles.errorText}>
-          Motivation settings unavailable: {loadError?.message || 'Unknown error'}
-        </Text>
-      </View>
-    );
-  }
-
-  const scheduleInfo = getMotivationScheduleInfo(prefs);
-  const permissionGranted = Boolean(permission?.granted);
   const permissionSupported = permission?.supported !== false;
-  const canPromptPermission = Boolean(
-    permission?.canAskAgain || permission?.status === 'undetermined',
-  );
-  const permissionTitle = !permissionSupported
-    ? 'Local notifications are not available on web'
-    : permissionGranted
-      ? 'Notifications allowed on this device'
-      : permission?.status === 'denied'
-        ? 'Notifications blocked in system settings'
-        : 'Notification permission needed';
+  const permissionGranted = Boolean(permission?.granted);
 
   return (
     <View style={styles.wrap}>
-      <SectionHeader icon="favorite-border" title="Motivation & Notifications" right="LOCAL" />
-
+      <SectionHeader icon="notifications-none" title="Reminders" />
       <View style={styles.card}>
         <View style={styles.rowBetween}>
-          <View style={styles.inlineStart}>
-            <View style={styles.iconTile}>
-              <MaterialIcons name="notifications-active" size={20} color={colors.primary} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.cardTitle}>Daily Motivation</Text>
-              <Text style={styles.subtle}>
-                Gentle local reminders to make time for yourself. When enabled, RepLog picks a few
-                supportive times each day. No account or internet needed.
-              </Text>
-            </View>
+          <View style={styles.flex}>
+            <Text style={styles.cardTitle}>Workout Reminders</Text>
+            <Text style={styles.subtle}>
+              Local reminders on days you haven't logged a session yet.
+            </Text>
           </View>
           <ToggleSwitch
             value={prefs.enabled}
-            onPress={() => handleToggle('enabled', !prefs.enabled, { requestPermission: !prefs.enabled })}
+            onPress={handleToggleReminders}
             disabled={saving}
-            label="Daily motivational notifications"
+            label="Workout reminders"
           />
         </View>
 
-        <View style={styles.previewBox}>
-          <View style={styles.inline}>
-            <MaterialIcons name="schedule" size={16} color={colors.primary} />
-            <Text style={styles.blockLabel}>Schedule preview</Text>
-          </View>
-          {!prefs.enabled ? (
-            <Text style={styles.subtle}>Daily motivation is off. No reminders are scheduled.</Text>
-          ) : scheduleInfo.scheduledSlots.length ? (
-            <>
-              <View style={styles.chipRow}>
-                {scheduleInfo.scheduledSlots.map((slot) => (
-                  <View key={slot.key} style={styles.slotChip}>
-                    <Text style={styles.slotChipText}>
-                      {slot.label} · {formatTimeLabel(slot.time)}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-              <Text style={styles.subtle}>
-                {scheduledCount} reminder{scheduledCount === 1 ? '' : 's'} currently scheduled for
-                the next {MOTIVATION_SCHEDULE_HORIZON_DAYS} days. Days with a saved workout are
-                skipped automatically.
-              </Text>
-            </>
-          ) : (
-            <Text style={styles.subtle}>
-              No reminder times are active. Enable a time outside quiet hours.
-            </Text>
-          )}
-          {scheduleInfo.quietSkippedSlots.length ? (
-            <Text style={styles.warningText}>
-              Skipped by quiet hours ({scheduleInfo.quietWindowLabel}):{' '}
-              {scheduleInfo.quietSkippedSlots
-                .map((slot) => `${slot.label} ${formatTimeLabel(slot.time)}`)
-                .join(', ')}
-            </Text>
-          ) : null}
-          {scheduleInfo.frequencySkippedSlots.length ? (
-            <Text style={styles.subtle}>
-              Not scheduled at {prefs.dailyFrequency} per day:{' '}
-              {scheduleInfo.frequencySkippedSlots
-                .map((slot) => `${slot.label} ${formatTimeLabel(slot.time)}`)
-                .join(', ')}
-              .
-            </Text>
-          ) : null}
-        </View>
-
-        <View style={styles.permissionBox}>
-          <View style={styles.rowBetween}>
-            <View style={styles.inlineStart}>
-              <MaterialIcons
-                name={permissionGranted ? 'notifications-active' : 'notifications-off'}
-                size={18}
-                color={permissionGranted ? colors.primary : colors.onSurfaceVariant}
-              />
-              <View style={styles.flex}>
-                <Text style={styles.rowTitle}>{permissionTitle}</Text>
-                <Text style={styles.subtle}>
-                  {permissionGranted
-                    ? 'Delivery timing is managed by your device and may vary slightly.'
-                    : 'RepLog keeps working normally if notifications are not allowed.'}
-                </Text>
-              </View>
-            </View>
-          </View>
-          {permissionSupported && !permissionGranted ? (
-            <Button
-              variant="secondary"
-              title={
-                canPromptPermission
-                  ? 'Allow notifications'
-                  : Platform.OS === 'web'
-                    ? 'Unavailable'
-                    : 'Open system settings'
-              }
-              icon={canPromptPermission ? 'notifications' : 'settings'}
-              onPress={handlePermissionAction}
-              disabled={saving || !permissionSupported}
-            />
-          ) : null}
+        {permissionSupported && !permissionGranted && prefs.enabled ? (
           <Button
-            variant="ghost"
-            title={saving ? 'Updating...' : 'Refresh schedule'}
-            icon="refresh"
-            onPress={handleRefreshSchedule}
-            disabled={saving}
-            textStyle={styles.refreshLabel}
-          />
-          {status ? (
-            <Text
-              style={[
-                styles.statusText,
-                statusTone === 'error'
-                  ? styles.statusError
-                  : statusTone === 'warning'
-                    ? styles.statusWarning
-                    : styles.statusSuccess,
-              ]}
-            >
-              {status}
-            </Text>
-          ) : null}
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.inlineStart}>
-            <View style={styles.iconTileWarm}>
-              <MaterialIcons name="celebration" size={20} color={colors.secondary} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.cardTitle}>Workout Appreciation</Text>
-              <Text style={styles.subtle}>
-                Show a short appreciation message once after a workout is saved successfully.
-              </Text>
-            </View>
-          </View>
-          <ToggleSwitch
-            value={prefs.appreciationEnabled}
-            onPress={() =>
-              handleToggle('appreciationEnabled', !prefs.appreciationEnabled, {
-                reschedule: false,
-                successText: prefs.appreciationEnabled
-                  ? 'Workout appreciation turned off.'
-                  : 'Workout appreciation turned on.',
-              })
+            variant="secondary"
+            title={
+              permission?.canAskAgain || permission?.status === 'undetermined'
+                ? 'Allow notifications'
+                : Platform.OS === 'web'
+                  ? 'Unavailable'
+                  : 'Open system settings'
             }
+            icon="notifications"
+            onPress={handlePermissionAction}
             disabled={saving}
-            label="Workout completion appreciation"
           />
-        </View>
-      </View>
+        ) : null}
 
-      <View style={styles.card}>
-        <View style={styles.rowBetween}>
-          <View style={styles.inlineStart}>
-            <View style={styles.smallIcon}>
-              <MaterialIcons name="history" size={17} color={colors.tertiary} />
-            </View>
-            <View style={styles.flex}>
-              <Text style={styles.rowTitle}>Recent Encouragement</Text>
-              <Text style={styles.subtle}>
-                {historyCount
-                  ? `${historyCount} message${historyCount === 1 ? '' : 's'} shared in local history.`
-                  : 'Message history is stored only on this device.'}
-              </Text>
-            </View>
+        {status ? (
+          <View style={styles.statusRow}>
+            <MaterialIcons name="info-outline" size={14} color={colors.primary} />
+            <Text style={styles.statusText}>{status}</Text>
           </View>
-        </View>
-        {history.length ? (
-          <View style={styles.historyList}>
-            {history.map((entry, index) => (
-              <View
-                key={entry.id}
-                style={[styles.historyRow, index === 0 && styles.historyRowFirst]}
-              >
-                <Text style={styles.historyText}>{entry.messageText}</Text>
-                <Text style={styles.historyMeta}>
-                  {getCategoryLabel(entry.category)} ·{' '}
-                  {entry.triggerType === MOTIVATION_TRIGGER_TYPES.workoutCompletion
-                    ? 'Workout saved'
-                    : 'Reminder'}{' '}
-                  · {formatHistoryDate(entry.shownAt)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        ) : (
-          <Text style={styles.subtle}>
-            Messages will appear here after a reminder is delivered or a workout is saved.
-          </Text>
-        )}
+        ) : null}
       </View>
     </View>
   );
 }
 
-function describeSyncStatus(preferences, syncStatus) {
-  if (!preferences.enabled || syncStatus.status === 'disabled') {
-    return {
-      message: 'Daily motivation is off. No reminders are scheduled.',
-      tone: 'success',
-    };
-  }
-
-  if (syncStatus.status === 'unsupported') {
-    return {
-      message: 'Saved. Local notifications are not available on web.',
-      tone: 'warning',
-    };
-  }
-
-  if (syncStatus.status === 'permission_denied' || !syncStatus.permission?.granted) {
-    return {
-      message:
-        'Saved. Notification permission is off, so no reminders are scheduled. RepLog still works normally.',
-      tone: 'warning',
-    };
-  }
-
-  if (syncStatus.status === 'no_slots') {
-    return {
-      message: 'Saved. Enable at least one time outside quiet hours to schedule reminders.',
-      tone: 'warning',
-    };
-  }
-
-  if (syncStatus.status === 'error' && !syncStatus.scheduledCount) {
-    return {
-      message: `Saved, but reminders could not be scheduled: ${syncStatus.error || 'unknown error'}`,
-      tone: 'error',
-    };
-  }
-
-  if (syncStatus.status === 'partial') {
-    return {
-      message: `Saved. ${syncStatus.scheduledCount} reminders scheduled; some reminders could not be scheduled.`,
-      tone: 'warning',
-    };
-  }
-
-  if (syncStatus.status === 'no_upcoming') {
-    return {
-      message: 'Saved. No upcoming reminder times remain today; reminders will start tomorrow.',
-      tone: 'success',
-    };
-  }
-
-  if (syncStatus.scheduledCount > 0) {
-    const skippedNote = syncStatus.skippedQuietSlots?.length
-      ? ' Times inside quiet hours are skipped.'
-      : '';
-    return {
-      message: `Saved. ${syncStatus.scheduledCount} reminders scheduled over the next ${MOTIVATION_SCHEDULE_HORIZON_DAYS} days.${skippedNote}`,
-      tone: 'success',
-    };
-  }
-
-  return { message: 'Motivation settings saved.', tone: 'success' };
-}
-
-function formatHistoryDate(iso) {
-  const date = new Date(iso);
-  if (!Number.isFinite(date.getTime())) {
-    return '';
-  }
-  const now = new Date();
-  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  if (date.toDateString() === now.toDateString()) {
-    return `Today, ${time}`;
-  }
-  return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
-}
-
 const styles = StyleSheet.create({
-  wrap: { gap: spacing.lg },
-  sectionTitle: {
-    flexDirection: 'row',
+  wrap: { gap: spacing.md },
+  loadingCard: {
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
+    padding: spacing.lg,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surfaceContainer,
   },
-  kicker: { ...typography.label, color: colors.onSurfaceVariant, textTransform: 'uppercase' },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  inlineStart: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, flex: 1 },
-  flex: { flex: 1 },
   card: {
     padding: spacing.md,
     borderRadius: radius.xl,
@@ -569,104 +166,15 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     gap: spacing.md,
   },
-  loadingCard: {
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.xl,
-    borderRadius: radius.xl,
-    backgroundColor: colors.surfaceContainer,
-  },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: spacing.md,
   },
+  flex: { flex: 1 },
   cardTitle: { ...typography.title, color: colors.onSurface },
-  rowTitle: { ...typography.label, color: colors.onSurface, fontSize: 13, lineHeight: 18 },
-  subtle: { ...typography.caption, color: colors.onSurfaceVariant },
-  errorText: { ...typography.caption, color: colors.error, textAlign: 'center' },
-  warningText: { ...typography.caption, color: colors.secondary },
-  iconTile: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(181, 239, 104, 0.12)',
-  },
-  iconTileWarm: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255, 185, 95, 0.12)',
-  },
-  smallIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceLow,
-  },
-  blockLabel: { ...typography.label, color: colors.onSurface, textTransform: 'uppercase' },
-  previewBox: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceLow,
-    gap: spacing.sm,
-  },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  slotChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 6,
-    borderRadius: radius.md,
-    backgroundColor: 'rgba(181, 239, 104, 0.12)',
-  },
-  slotChipText: { ...typography.label, color: colors.primary, fontSize: 11, lineHeight: 15 },
-  permissionBox: {
-    padding: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceHigh,
-    gap: spacing.sm,
-  },
-  refreshLabel: { ...typography.label, fontSize: 11, lineHeight: 15 },
-  statusText: { ...typography.caption },
-  statusSuccess: { color: colors.primary },
-  statusWarning: { color: colors.secondary },
-  statusError: { color: colors.error },
-  historyList: { gap: 0 },
-  historyRow: {
-    gap: 4,
-    paddingTop: spacing.sm,
-    marginTop: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  historyRowFirst: { borderTopWidth: 0, marginTop: 0, paddingTop: 0 },
-  historyText: { ...typography.body, color: colors.onSurface },
-  historyMeta: { ...typography.caption, color: colors.onSurfaceVariant },
-  toggle: {
-    width: 46,
-    height: 26,
-    borderRadius: 999,
-    padding: 3,
-    backgroundColor: colors.surfaceVariant,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  toggleActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  toggleKnob: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: colors.onSurfaceVariant,
-  },
-  toggleKnobActive: {
-    backgroundColor: colors.onPrimary,
-    transform: [{ translateX: 20 }],
-  },
-  disabled: { opacity: 0.5 },
+  subtle: { ...typography.caption, color: colors.onSurfaceVariant, marginTop: 2 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  statusText: { ...typography.caption, color: colors.primary, flex: 1 },
 });

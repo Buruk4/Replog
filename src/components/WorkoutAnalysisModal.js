@@ -11,7 +11,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
+import { useWeightUnit } from '../context/UnitContext';
 import { getWorkoutAnalysis } from '../services/analysisService';
+import { formatNumber, formatWeightWithUnit, toDisplayWeight } from '../utils/units';
 import { Button } from './Button';
 import { AreaChart, LineChart, ScatterChart } from './Charts';
 
@@ -45,6 +47,7 @@ const PR_BADGES = {
 };
 
 export function WorkoutAnalysisModal({ visible, workoutId, onClose }) {
+  const { unit } = useWeightUnit();
   const insets = useSafeAreaInsets();
   const [analysis, setAnalysis] = useState(null);
   const [error, setError] = useState(null);
@@ -87,8 +90,12 @@ export function WorkoutAnalysisModal({ visible, workoutId, onClose }) {
 
   const activeCurve = CURVE_OPTIONS.find((option) => option.key === curveMetric) || CURVE_OPTIONS[0];
   const curveData = useMemo(
-    () => (analysis?.sessionCurves?.[curveMetric] || []).map((point) => ({ ...point })),
-    [analysis, curveMetric],
+    () =>
+      (analysis?.sessionCurves?.[curveMetric] || []).map((point) => ({
+        ...point,
+        value: curveMetric === 'volume' ? toDisplayWeight(point.value, unit) : point.value,
+      })),
+    [analysis, curveMetric, unit],
   );
 
   return (
@@ -176,7 +183,7 @@ export function WorkoutAnalysisModal({ visible, workoutId, onClose }) {
                 {analysis.totals.volumeKg > 0 ? (
                   <SummaryMetric
                     label="Total Volume"
-                    value={`${formatWeight(analysis.totals.volumeKg)} kg`}
+                    value={formatWeightWithUnit(analysis.totals.volumeKg, unit)}
                     accent={colors.primary}
                   />
                 ) : null}
@@ -244,7 +251,7 @@ export function WorkoutAnalysisModal({ visible, workoutId, onClose }) {
                   data={curveData}
                   height={196}
                   color={activeCurve.color}
-                  formatValue={(value) => formatCurveValue(curveMetric, value)}
+                  formatValue={(value) => formatCurveValue(curveMetric, value, unit)}
                   formatAxis={formatCompact}
                   emptyText={`No completed ${activeCurve.label.toLowerCase()} sets in this workout.`}
                 />
@@ -264,7 +271,7 @@ export function WorkoutAnalysisModal({ visible, workoutId, onClose }) {
                 </View>
               ) : (
                 analysis.exercises.map((exercise) => (
-                  <ExerciseAnalysisCard key={exercise.id} exercise={exercise} />
+                  <ExerciseAnalysisCard key={exercise.id} exercise={exercise} unit={unit} />
                 ))
               )}
             </ScrollView>
@@ -286,24 +293,24 @@ function SummaryMetric({ label, value, accent }) {
   );
 }
 
-function ExerciseAnalysisCard({ exercise }) {
+function ExerciseAnalysisCard({ exercise, unit = 'kg' }) {
   const mode = exercise.trackingMode || 'weighted';
   const modeInfo = trackingModeStyle[mode] || trackingModeStyle.weighted;
   const badge = exercise.history?.prStatus ? PR_BADGES[exercise.history.prStatus] : null;
-  const stats = buildExerciseStats(mode, exercise.stats);
+  const stats = buildExerciseStats(mode, exercise.stats, unit);
   const historyData = (exercise.history?.points || []).map((point) => ({
     ...point,
     label: point.label,
     title: point.title,
     subtitle: point.subtitle,
-    value: point.value,
+    value: mode === 'weighted' ? toDisplayWeight(point.value, unit) : point.value,
     isPr: point.isPr,
     isCurrent: point.isCurrent,
   }));
   const setPoints = (exercise.sets || [])
     .filter((set) => set.completed)
-    .map((set) => buildSetPoint(mode, set, exercise.name));
-  const comparison = buildComparisonText(mode, exercise.history);
+    .map((set) => buildSetPoint(mode, set, exercise.name, unit));
+  const comparison = buildComparisonText(mode, exercise.history, unit);
 
   return (
     <View style={styles.exerciseCard}>
@@ -374,12 +381,12 @@ function ExerciseAnalysisCard({ exercise }) {
               <Text style={{ color: colors.primary }}>●</Text> This session
             </Text>
           </View>
-          <Text style={styles.subtle}>{describeHistoryMetric(mode)}</Text>
+          <Text style={styles.subtle}>{describeHistoryMetric(mode, unit)}</Text>
           <LineChart
             data={historyData}
             height={174}
             color={colors.primary}
-            formatValue={(value) => formatHistoryValue(mode, value)}
+            formatValue={(value) => formatHistoryValue(mode, value, unit)}
             formatAxis={formatCompact}
             emptyText="No completed history for this exercise yet."
           />
@@ -392,12 +399,12 @@ function ExerciseAnalysisCard({ exercise }) {
             <Text style={styles.subChartTitle}>Set Progression</Text>
             <Text style={styles.legendText}>{setPoints.length} completed</Text>
           </View>
-          <Text style={styles.subtle}>{describeScatterMetric(mode)}</Text>
+          <Text style={styles.subtle}>{describeScatterMetric(mode, unit)}</Text>
           <ScatterChart
             points={setPoints}
             height={166}
             color={modeInfo.color}
-            formatValue={(value) => formatScatterValue(mode, value)}
+            formatValue={(value) => formatScatterValue(mode, value, unit)}
             formatAxis={formatCompact}
             formatX={(value) => `S${value}`}
             emptyText="No completed sets to plot."
@@ -417,7 +424,7 @@ function ExerciseAnalysisCard({ exercise }) {
               />
               <Text style={styles.setNumber}>Set {set.setNumber}</Text>
               <Text style={styles.setValue} numberOfLines={1}>
-                {formatSetSummary(mode, set)}
+                {formatSetSummary(mode, set, unit)}
               </Text>
               <Text
                 style={[
@@ -437,13 +444,13 @@ function ExerciseAnalysisCard({ exercise }) {
   );
 }
 
-function buildExerciseStats(mode, stats = {}) {
+function buildExerciseStats(mode, stats = {}, unit = 'kg') {
   if (mode === 'weighted') {
     return [
-      { label: 'Volume', value: `${formatWeight(stats.totalVolumeKg)} kg` },
-      { label: 'Best Weight', value: `${formatWeight(stats.bestWeightKg)} kg` },
+      { label: 'Volume', value: formatWeightWithUnit(stats.totalVolumeKg, unit) },
+      { label: 'Best Weight', value: formatWeightWithUnit(stats.bestWeightKg, unit) },
       { label: 'Best Reps', value: `${Math.round(Number(stats.bestReps || 0))} reps` },
-      { label: 'Est. 1RM', value: `${formatWeight(stats.bestE1rm)} kg` },
+      { label: 'Est. 1RM', value: formatWeightWithUnit(stats.bestE1rm, unit) },
     ];
   }
   if (mode === 'reps') {
@@ -460,16 +467,17 @@ function buildExerciseStats(mode, stats = {}) {
   ];
 }
 
-function buildSetPoint(mode, set, exerciseName) {
+function buildSetPoint(mode, set, exerciseName, unit = 'kg') {
   if (mode === 'weighted') {
     const estimatedMax = estimateOneRepMax(set.weightKg, set.reps);
+    const displayWeight = toDisplayWeight(set.weightKg, unit);
     return {
       x: set.setNumber,
-      y: set.weightKg,
-      value: set.weightKg,
+      y: displayWeight,
+      value: displayWeight,
       label: `Set ${set.setNumber}`,
       title: `${exerciseName} · Set ${set.setNumber}`,
-      subtitle: `${formatWeight(set.weightKg)} kg × ${set.reps} reps · Est. 1RM ${formatWeight(estimatedMax)} kg · Volume ${formatWeight(set.weightKg * set.reps)} kg`,
+      subtitle: `${formatWeightWithUnit(set.weightKg, unit)} × ${set.reps} reps · Est. 1RM ${formatWeightWithUnit(estimatedMax, unit)} · Volume ${formatWeightWithUnit(set.weightKg * set.reps, unit)}`,
     };
   }
   if (mode === 'reps') {
@@ -492,7 +500,7 @@ function buildSetPoint(mode, set, exerciseName) {
   };
 }
 
-function buildComparisonText(mode, history = {}) {
+function buildComparisonText(mode, history = {}, unit = 'kg') {
   const { currentValue, previousValue, delta, prStatus, points = [] } = history;
   if (currentValue === null || currentValue === undefined || !points.some((point) => point.isCurrent)) {
     return {
@@ -501,7 +509,11 @@ function buildComparisonText(mode, history = {}) {
     };
   }
 
-  const currentLabel = formatHistoryValue(mode, currentValue);
+  const displayCurrent = mode === 'weighted' ? toDisplayWeight(currentValue, unit) : currentValue;
+  const displayPrevious = previousValue !== null && previousValue !== undefined && mode === 'weighted'
+    ? toDisplayWeight(previousValue, unit)
+    : previousValue;
+  const currentLabel = formatHistoryValue(mode, displayCurrent, unit);
   if (previousValue === null || previousValue === undefined) {
     return {
       headline: `Baseline session · ${currentLabel}`,
@@ -509,8 +521,9 @@ function buildComparisonText(mode, history = {}) {
     };
   }
 
-  const deltaLabel = formatHistoryDelta(mode, delta);
-  let headline = `${currentLabel} vs ${formatHistoryValue(mode, previousValue)} last time`;
+  const displayDelta = mode === 'weighted' ? toDisplayWeight(delta, unit) : delta;
+  const deltaLabel = formatHistoryDelta(mode, displayDelta, unit);
+  let headline = `${currentLabel} vs ${formatHistoryValue(mode, displayPrevious, unit)} last time`;
   if (prStatus === 'pr') {
     headline = `New PR · ${currentLabel}`;
   } else if (prStatus === 'matched') {
@@ -521,9 +534,10 @@ function buildComparisonText(mode, history = {}) {
   const previousBest = points
     .filter((point) => !point.isCurrent)
     .reduce((best, point) => Math.max(best, Number(point.value || 0)), 0);
+  const displayPrevBest = mode === 'weighted' ? toDisplayWeight(previousBest, unit) : previousBest;
   const detail = [
     `${deltaLabel} vs last session`,
-    previousBest > 0 ? `Previous best ${formatHistoryValue(mode, previousBest)}` : null,
+    previousBest > 0 ? `Previous best ${formatHistoryValue(mode, displayPrevBest, unit)}` : null,
     `${points.length} ${points.length === 1 ? 'session' : 'sessions'} tracked`,
   ]
     .filter(Boolean)
@@ -531,9 +545,9 @@ function buildComparisonText(mode, history = {}) {
   return { headline, detail };
 }
 
-function describeHistoryMetric(mode) {
+function describeHistoryMetric(mode, unit = 'kg') {
   if (mode === 'weighted') {
-    return 'Estimated 1RM (kg) per workout, using the best completed set.';
+    return `Estimated 1RM (${unit}) per workout, using the best completed set.`;
   }
   if (mode === 'reps') {
     return 'Best completed set in reps per workout.';
@@ -551,9 +565,9 @@ function describeHistoryMetricShort(mode) {
   return 'Longest-hold history';
 }
 
-function describeScatterMetric(mode) {
+function describeScatterMetric(mode, unit = 'kg') {
   if (mode === 'weighted') {
-    return 'Weight in kilograms for each completed set in this workout.';
+    return `Weight in ${unit} for each completed set in this workout.`;
   }
   if (mode === 'reps') {
     return 'Reps completed for each set in this workout.';
@@ -561,9 +575,9 @@ function describeScatterMetric(mode) {
   return 'Hold duration for each completed set in this workout.';
 }
 
-function formatHistoryValue(mode, value) {
+function formatHistoryValue(mode, value, unit = 'kg') {
   if (mode === 'weighted') {
-    return `${formatWeight(value)} kg`;
+    return `${formatNumber(value)} ${unit}`;
   }
   if (mode === 'reps') {
     return `${Math.round(Number(value || 0))} reps`;
@@ -571,10 +585,10 @@ function formatHistoryValue(mode, value) {
   return formatDuration(value);
 }
 
-function formatHistoryDelta(mode, delta) {
+function formatHistoryDelta(mode, delta, unit = 'kg') {
   const value = Number(delta || 0);
   if (mode === 'weighted') {
-    return `${value > 0 ? '+' : value < 0 ? '-' : ''}${formatWeight(Math.abs(value))} kg`;
+    return `${value > 0 ? '+' : value < 0 ? '-' : ''}${formatNumber(Math.abs(value))} ${unit}`;
   }
   if (mode === 'reps') {
     return `${value > 0 ? '+' : value < 0 ? '-' : ''}${Math.round(Math.abs(value))} reps`;
@@ -583,9 +597,9 @@ function formatHistoryDelta(mode, delta) {
   return `${value > 0 ? '+' : value < 0 ? '-' : ''}${rounded}s`;
 }
 
-function formatScatterValue(mode, value) {
+function formatScatterValue(mode, value, unit = 'kg') {
   if (mode === 'weighted') {
-    return `${formatWeight(value)} kg`;
+    return `${formatNumber(value)} ${unit}`;
   }
   if (mode === 'reps') {
     return `${Math.round(Number(value || 0))} reps`;
@@ -593,9 +607,9 @@ function formatScatterValue(mode, value) {
   return formatDuration(value);
 }
 
-function formatCurveValue(metric, value) {
+function formatCurveValue(metric, value, unit = 'kg') {
   if (metric === 'volume') {
-    return `${formatWeight(value)} kg`;
+    return `${formatNumber(value)} ${unit}`;
   }
   if (metric === 'reps') {
     return `${Math.round(Number(value || 0))} reps`;
@@ -603,9 +617,9 @@ function formatCurveValue(metric, value) {
   return formatDuration(value);
 }
 
-function formatSetSummary(mode, set) {
+function formatSetSummary(mode, set, unit = 'kg') {
   if (mode === 'weighted') {
-    return `${formatWeight(set.weightKg)} kg × ${set.reps} reps`;
+    return `${formatWeightWithUnit(set.weightKg, unit)} × ${set.reps} reps`;
   }
   if (mode === 'reps') {
     return `${set.reps} reps`;

@@ -5,15 +5,16 @@ import { Button } from '../components/Button';
 import { MotivationSettingsSection } from '../components/MotivationSettingsSection';
 import { SectionHeader, StateCard, ToastBanner } from '../components/ScreenPrimitives';
 import { colors, radius, spacing, typography } from '../constants/theme';
-import { setDefaultRestSeconds, setWeightUnitPreference } from '../db/database';
+import { useWeightUnit } from '../context/UnitContext';
+import { setDefaultRestSeconds } from '../db/database';
 import { exportBackupFile, importBackupPayload, selectBackupFile } from '../services/backupService';
 import { syncMotivationNotifications } from '../services/notificationService';
 import { getSettingsSummary } from '../services/workoutService';
 
 export function SettingsScreen() {
+  const { unit, setUnit } = useWeightUnit();
   const [summary, setSummary] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [unit, setUnit] = useState('kg');
   const [restSeconds, setRestSeconds] = useState('90');
   const [status, setStatus] = useState('');
   const [statusIsError, setStatusIsError] = useState(false);
@@ -27,7 +28,6 @@ export function SettingsScreen() {
       .then((nextSummary) => {
         if (mounted) {
           setSummary(nextSummary);
-          setUnit(nextSummary.unit);
           setRestSeconds(String(nextSummary.defaultRestSeconds || 90));
         }
       })
@@ -39,12 +39,13 @@ export function SettingsScreen() {
 
   async function handleSetUnit(nextUnit) {
     try {
-      const saved = await setWeightUnitPreference(nextUnit);
-      setUnit(saved);
-      setStatus('');
+      await setUnit(nextUnit);
+      setStatus(`Weight unit set to ${nextUnit.toUpperCase()}`);
       setStatusIsError(false);
+      setTimeout(() => setStatus(''), 2000);
     } catch (error) {
       setStatus(error.message);
+      setStatusIsError(true);
     }
   }
 
@@ -133,19 +134,6 @@ export function SettingsScreen() {
     <View style={styles.stack}>
       <ToastBanner message={status} tone={statusIsError ? 'error' : 'success'} />
 
-      <View style={styles.offlineBanner}>
-        <View style={styles.iconTile}>
-          <MaterialIcons name="wifi-off" size={20} color={colors.primary} />
-        </View>
-        <View style={styles.flex}>
-          <View style={styles.inline}>
-            <View style={styles.liveDot} />
-            <Text style={styles.bannerTitle}>100% Offline Mode</Text>
-          </View>
-          <Text style={styles.subtle}>Zero network telemetry. Device-only SQLite store.</Text>
-        </View>
-      </View>
-
       <SectionHeader icon="fitness-center" title="Training Preferences" />
       <View style={styles.card}>
         <View style={styles.rowBetween}>
@@ -231,7 +219,7 @@ export function SettingsScreen() {
         {status ? <Text style={statusIsError ? styles.errorText : styles.statusText}>{status}</Text> : null}
       </View>
 
-      <SectionHeader icon="info" title="About RepLog" />
+      <SectionHeader icon="info" title="About" />
       <View style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.inline}>
@@ -239,15 +227,11 @@ export function SettingsScreen() {
               <Text style={styles.logoText}>R</Text>
             </View>
             <View>
-              <Text style={styles.cardTitle}>RepLog Client</Text>
-              <Text style={styles.subtle}>v1.0.0 MVP</Text>
+              <Text style={styles.cardTitle}>RepLog</Text>
+              <Text style={styles.subtle}>Version 1.0.0</Text>
             </View>
           </View>
-          <Text style={styles.readyBadge}>Stable</Text>
         </View>
-        <Text style={styles.subtle}>
-          Built with React Native and Expo for offline personal strength tracking. No accounts, no remote analytics.
-        </Text>
       </View>
     </View>
   );

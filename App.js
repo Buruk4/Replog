@@ -2,6 +2,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
 import { AppShell } from './src/components/AppShell';
+import { UnitProvider } from './src/context/UnitContext';
 import { colors, typography } from './src/constants/theme';
 import { initializeDatabase } from './src/db/database';
 import { ActiveWorkoutScreen } from './src/screens/ActiveWorkoutScreen';
@@ -113,7 +114,7 @@ export default function App() {
   }
 
   return (
-    <>
+    <UnitProvider>
       <AppShell
         activeTab={activeTab}
         onChangeTab={setActiveTab}
@@ -123,7 +124,7 @@ export default function App() {
         {screen}
       </AppShell>
       <StatusBar style="light" />
-    </>
+    </UnitProvider>
   );
 }
 

@@ -20,27 +20,24 @@ import {
   trackingModeStyle,
   typography,
 } from '../constants/theme';
+import { useWeightUnit } from '../context/UnitContext';
 import { getRecentWorkouts } from '../services/analysisService';
 import {
   addExerciseToActiveWorkout,
-  completeTrainingGoal,
-  createTrainingGoal,
-  getGoalSummary,
   getProgressSummary,
 } from '../services/workoutService';
+import { formatNumber, formatWeightWithUnit, toDisplayWeight } from '../utils/units';
 
 const PROGRESS_RANGES = ['7D', '30D', '90D'];
 
 export function ProgressScreen({ onStartWorkout }) {
+  const { unit } = useWeightUnit();
   const [summary, setSummary] = useState(null);
   const [summaryError, setSummaryError] = useState(null);
-  const [goals, setGoals] = useState([]);
   const [selectedRange, setSelectedRange] = useState('30D');
   const [viewMode, setViewMode] = useState('overview');
   const [selectedExerciseId, setSelectedExerciseId] = useState(null);
   const [exercisePickerOpen, setExercisePickerOpen] = useState(false);
-  const [weeklyGoal, setWeeklyGoal] = useState('4');
-  const [goalError, setGoalError] = useState('');
   const [actionError, setActionError] = useState('');
   const [recentWorkouts, setRecentWorkouts] = useState([]);
   const [recentWorkoutsError, setRecentWorkoutsError] = useState('');
@@ -67,16 +64,6 @@ export function ProgressScreen({ onStartWorkout }) {
 
   useEffect(() => {
     let mounted = true;
-    getGoalSummary()
-      .then((nextGoals) => mounted && setGoals(nextGoals))
-      .catch((error) => mounted && setGoalError(error.message));
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
     getRecentWorkouts(5)
       .then((rows) => {
         if (mounted) {
@@ -93,33 +80,6 @@ export function ProgressScreen({ onStartWorkout }) {
       mounted = false;
     };
   }, []);
-
-  async function refreshGoals() {
-    setGoals(await getGoalSummary());
-  }
-
-  async function handleCreateWeeklyGoal() {
-    try {
-      setGoalError('');
-      await createTrainingGoal({
-        goalType: 'weekly_workouts',
-        targetValue: weeklyGoal,
-        notes: 'Weekly workout frequency goal',
-      });
-      await refreshGoals();
-    } catch (error) {
-      setGoalError(error.message);
-    }
-  }
-
-  async function handleCompleteGoal(goal) {
-    try {
-      await completeTrainingGoal(goal.id);
-      await refreshGoals();
-    } catch (error) {
-      setGoalError(error.message);
-    }
-  }
 
   async function handleLogFeaturedExercise() {
     if (!featured) {
@@ -146,39 +106,40 @@ export function ProgressScreen({ onStartWorkout }) {
       (summary?.recentVolume || []).map((row) => ({
         label: row.label,
         title: row.title || row.label,
-        subtitle: `${formatWeight(row.volume_kg)} kg total volume`,
-        value: Number(row.volume_kg || 0),
+        subtitle: `${formatWeightWithUnit(row.volume_kg, unit)} total volume`,
+        value: toDisplayWeight(row.volume_kg, unit),
       })),
-    [summary],
+    [summary, unit],
   );
 
   const exerciseHistoryData = useMemo(() => {
     let runningBest = null;
     const rows = summary?.exerciseHistory || [];
     return rows.map((row, index) => {
-      const value = Number(row.value || 0);
-      const isPr = runningBest !== null && value > runningBest;
-      if (runningBest === null || value > runningBest) {
-        runningBest = value;
+      const rawValue = Number(row.value || 0);
+      const value = featuredMode === 'weighted' ? toDisplayWeight(rawValue, unit) : rawValue;
+      const isPr = runningBest !== null && rawValue > runningBest;
+      if (runningBest === null || rawValue > runningBest) {
+        runningBest = rawValue;
       }
       return {
         label: row.label,
         title: row.title || row.label,
-        subtitle: formatHistorySubtitle(featuredMode, row),
+        subtitle: formatHistorySubtitle(featuredMode, row, unit),
         value,
         isPr,
         isCurrent: index === rows.length - 1,
         currentTag: 'LATEST',
       };
     });
-  }, [featuredMode, summary]);
+  }, [featuredMode, summary, unit]);
 
   const exerciseScatterPoints = useMemo(
     () =>
       (summary?.exerciseSetScatter || []).map((row, index) =>
-        buildProgressSetPoint(featuredMode, row, index),
+        buildProgressSetPoint(featuredMode, row, index, unit),
       ),
-    [featuredMode, summary],
+    [featuredMode, summary, unit],
   );
 
   if (!summary) {
@@ -259,16 +220,16 @@ export function ProgressScreen({ onStartWorkout }) {
         <View style={styles.bentoRow}>
           <MetricCard label="Workouts" value={String(summary.totals.workouts || 0)} trend={selectedRange} />
           <MetricCard label="Completed Sets" value={String(summary.totals.completed_sets || 0)} trend="logged" />
-          <MetricCard label="Total Volume" value={`${formatWeight(summary.totals.volume_kg)} kg`} trend="moved" />
+          <MetricCard label="Total Volume" value={formatWeightWithUnit(summary.totals.volume_kg, unit)} trend="moved" />
         </View>
       ) : (
         <View style={styles.bentoRow}>
           <MetricCard
             label={featuredPrimaryLabel(featuredMode)}
-            value={featured ? formatFeaturedPrimary(featured, featuredMode) : '—'}
+            value={featured ? formatFeaturedPrimary(featured, featuredMode, unit) : '—'}
             trend="best"
           />
-          <MetricCard label="Best Set" value={featured ? formatBestSet(featured) : '—'} trend="top" />
+          <MetricCard label="Best Set" value={featured ? formatBestSet(featured, unit) : '—'} trend="top" />
           <MetricCard label="Completed Sets" value={String(featured?.completed_sets || 0)} trend="logged" />
         </View>
       )}
@@ -295,12 +256,12 @@ export function ProgressScreen({ onStartWorkout }) {
               data={overviewChartData}
               height={194}
               color={colors.primary}
-              formatValue={(value) => `${formatWeight(value)} kg`}
+              formatValue={(value) => `${formatNumber(value)} ${unit}`}
               formatAxis={formatCompact}
               emptyText="Finish workouts in this date range to build the trend."
             />
             {overviewChartData.length ? (
-              <Text style={styles.chartHint}>Area line · volume in kilograms across sessions</Text>
+              <Text style={styles.chartHint}>Area line · volume in {unit} across sessions</Text>
             ) : null}
           </>
         ) : (
@@ -309,7 +270,7 @@ export function ProgressScreen({ onStartWorkout }) {
               data={exerciseHistoryData}
               height={194}
               color={featuredModeInfo.color}
-              formatValue={(value) => formatHistoryValue(featuredMode, value)}
+              formatValue={(value) => formatHistoryValue(featuredMode, value, unit)}
               formatAxis={formatCompact}
               emptyText="No completed sets for this exercise in the selected date range."
             />
@@ -342,7 +303,7 @@ export function ProgressScreen({ onStartWorkout }) {
             points={exerciseScatterPoints}
             height={186}
             color={featuredModeInfo.color}
-            formatValue={(value) => formatScatterValue(featuredMode, value)}
+            formatValue={(value) => formatScatterValue(featuredMode, value, unit)}
             formatAxis={formatCompact}
             formatX={(value, point) => point.xLabel || `S${value}`}
             emptyText="Complete sets in this exercise to plot set distribution."
@@ -352,75 +313,6 @@ export function ProgressScreen({ onStartWorkout }) {
           ) : null}
         </View>
       ) : null}
-
-      <View style={styles.guidanceCard}>
-        <View style={styles.inlineTop}>
-          <View style={styles.verifiedIcon}>
-            <MaterialIcons name="verified" size={24} color={colors.onPrimary} />
-          </View>
-          <View style={styles.flex}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.cardTitle}>{featured ? 'Progress Target' : 'No Target Yet'}</Text>
-            </View>
-            <Text style={styles.subtle}>
-              {featured
-                ? formatExerciseSummary(featured)
-                : 'Complete sets in an active workout to unlock data-driven target suggestions.'}
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.rowBetween}>
-          <Text style={styles.cardTitle}>Training Goals</Text>
-          <Text style={styles.subtle}>Optional targets</Text>
-        </View>
-        <View style={styles.goalCreateRow}>
-          <View style={styles.goalInputWrap}>
-            <TextInput
-              style={styles.goalInput}
-              value={weeklyGoal}
-              onChangeText={setWeeklyGoal}
-              keyboardType="number-pad"
-              placeholderTextColor={colors.outline}
-              accessibilityLabel="Workouts per week"
-            />
-            <Text style={styles.goalUnit}>/ wk</Text>
-          </View>
-          <Button
-            variant="secondary"
-            title="Set weekly goal"
-            icon="flag"
-            onPress={handleCreateWeeklyGoal}
-            style={styles.goalButton}
-          />
-        </View>
-        {goalError ? <Text style={styles.errorText}>{goalError}</Text> : null}
-        {!goals.length ? (
-          <Text style={styles.subtle}>No goals yet. Goals are local and can be completed manually.</Text>
-        ) : (
-          goals.map((goal) => (
-            <View key={goal.id} style={styles.goalRow}>
-              <View style={styles.flex}>
-                <Text style={styles.exerciseName}>
-                  {goal.goal_type === 'weekly_workouts' ? `${formatWeight(goal.target_value)} workouts / week` : `${goal.exercise_name || 'Exercise'} target`}
-                </Text>
-                <Text style={styles.subtle}>{goal.status === 'complete' ? 'Completed' : goal.notes || 'Active goal'}</Text>
-              </View>
-              {goal.status !== 'complete' ? (
-                <Button
-                  variant="icon"
-                  icon="check"
-                  onPress={() => handleCompleteGoal(goal)}
-                  accessibilityLabel="Complete training goal"
-                  style={styles.completeGoalButton}
-                />
-              ) : null}
-            </View>
-          ))
-        )}
-      </View>
 
       <View style={styles.card}>
         <View style={styles.rowBetween}>
@@ -445,7 +337,7 @@ export function ProgressScreen({ onStartWorkout }) {
               <View style={styles.flex}>
                 <Text style={styles.exerciseName}>{workout.dateLabel}</Text>
                 <Text style={styles.subtle} numberOfLines={1}>
-                  {workout.durationLabel} · {workout.completedSets}/{workout.totalSets} sets · {formatWeight(workout.volumeKg)} kg
+                  {workout.durationLabel} · {workout.completedSets}/{workout.totalSets} sets · {formatWeightWithUnit(workout.volumeKg, unit)}
                 </Text>
               </View>
               <View style={styles.analysisAction}>
@@ -484,7 +376,7 @@ export function ProgressScreen({ onStartWorkout }) {
                     <Text style={styles.exerciseName}>{exercise.name}</Text>
                     <Text style={styles.subtle}>{exercise.muscle_group}</Text>
                   </View>
-                  <Text style={[styles.bestText, { color: modeInfo.color }]}>{formatBestMetric(exercise)}</Text>
+                  <Text style={[styles.bestText, { color: modeInfo.color }]}>{formatBestMetric(exercise, unit)}</Text>
                 </View>
                 <View style={styles.sparkWrap}>
                   <Sparkline
@@ -493,7 +385,7 @@ export function ProgressScreen({ onStartWorkout }) {
                     color={modeInfo.color}
                   />
                 </View>
-                <Text style={styles.subtle}>{formatVolumeLabel(exercise)}</Text>
+                <Text style={styles.subtle}>{formatVolumeLabel(exercise, unit)}</Text>
               </Pressable>
             );
           })
@@ -601,7 +493,7 @@ function featuredPrimaryLabel(mode) {
   return 'Est. 1RM';
 }
 
-function formatFeaturedPrimary(exercise, mode) {
+function formatFeaturedPrimary(exercise, mode, unit = 'kg') {
   if (mode === 'reps') {
     return `${exercise.best_reps || 0} reps`;
   }
@@ -609,7 +501,7 @@ function formatFeaturedPrimary(exercise, mode) {
     return formatDuration(exercise.best_duration_seconds);
   }
   const e1rm = Number(exercise.best_e1rm || 0) || estimateOneRepMax(exercise);
-  return `${formatWeight(e1rm)} kg`;
+  return formatWeightWithUnit(e1rm, unit);
 }
 
 function estimateOneRepMax(exercise) {
@@ -633,7 +525,7 @@ function formatDuration(seconds) {
   return `${minutes}:${String(secs).padStart(2, '0')}`;
 }
 
-function formatBestSet(exercise) {
+function formatBestSet(exercise, unit = 'kg') {
   const mode = exercise.tracking_mode || 'weighted';
   if (mode === 'reps') {
     return `${exercise.best_reps || 0} reps`;
@@ -641,10 +533,10 @@ function formatBestSet(exercise) {
   if (mode === 'timed') {
     return formatDuration(exercise.best_duration_seconds);
   }
-  return `${formatWeight(exercise.best_weight_kg)}kg × ${exercise.best_reps || 0}`;
+  return `${formatWeightWithUnit(exercise.best_weight_kg, unit)} × ${exercise.best_reps || 0}`;
 }
 
-function formatBestMetric(exercise) {
+function formatBestMetric(exercise, unit = 'kg') {
   const mode = exercise.tracking_mode || 'weighted';
   if (mode === 'reps') {
     return `${exercise.best_reps || 0} reps`;
@@ -652,10 +544,10 @@ function formatBestMetric(exercise) {
   if (mode === 'timed') {
     return formatDuration(exercise.best_duration_seconds);
   }
-  return `${formatWeight(exercise.best_weight_kg)} kg`;
+  return formatWeightWithUnit(exercise.best_weight_kg, unit);
 }
 
-function formatVolumeLabel(exercise) {
+function formatVolumeLabel(exercise, unit = 'kg') {
   const mode = exercise.tracking_mode || 'weighted';
   if (mode === 'timed') {
     return `${exercise.completed_sets} sets · ${formatDuration(exercise.total_duration_seconds)} total time`;
@@ -663,7 +555,7 @@ function formatVolumeLabel(exercise) {
   if (mode === 'reps') {
     return `${exercise.completed_sets} sets · ${Math.round(Number(exercise.total_reps || 0))} total reps`;
   }
-  return `${exercise.completed_sets} sets · ${formatWeight(exercise.volume_kg)} kg total volume`;
+  return `${exercise.completed_sets} sets · ${formatWeightWithUnit(exercise.volume_kg, unit)} total volume`;
 }
 
 function formatExerciseSummary(exercise) {
@@ -697,9 +589,9 @@ function describeSetScatter(mode) {
   return 'Hold duration for every completed set across the range.';
 }
 
-function formatHistoryValue(mode, value) {
+function formatHistoryValue(mode, value, unit = 'kg') {
   if (mode === 'weighted') {
-    return `${formatWeight(value)} kg`;
+    return `${formatNumber(value)} ${unit}`;
   }
   if (mode === 'reps') {
     return `${Math.round(Number(value || 0))} reps`;
@@ -707,9 +599,9 @@ function formatHistoryValue(mode, value) {
   return formatDuration(value);
 }
 
-function formatHistorySubtitle(mode, row) {
+function formatHistorySubtitle(mode, row, unit = 'kg') {
   if (mode === 'weighted') {
-    return `${formatWeight(row.bestWeightKg)} kg × ${row.bestReps || 0} reps · Est. 1RM ${formatWeight(row.value)} kg`;
+    return `${formatWeightWithUnit(row.bestWeightKg, unit)} × ${row.bestReps || 0} reps · Est. 1RM ${formatWeightWithUnit(row.value, unit)}`;
   }
   if (mode === 'reps') {
     return `Best set ${row.bestReps || 0} reps`;
@@ -717,9 +609,9 @@ function formatHistorySubtitle(mode, row) {
   return `Best hold ${formatDuration(row.bestDurationSeconds)}`;
 }
 
-function formatScatterValue(mode, value) {
+function formatScatterValue(mode, value, unit = 'kg') {
   if (mode === 'weighted') {
-    return `${formatWeight(value)} kg`;
+    return `${formatNumber(value)} ${unit}`;
   }
   if (mode === 'reps') {
     return `${Math.round(Number(value || 0))} reps`;
@@ -727,7 +619,7 @@ function formatScatterValue(mode, value) {
   return formatDuration(value);
 }
 
-function buildProgressSetPoint(mode, row, index) {
+function buildProgressSetPoint(mode, row, index, unit = 'kg') {
   const date = new Date(row.finishedAt);
   const dateLabel = date.toLocaleDateString(undefined, {
     month: 'short',
@@ -740,12 +632,12 @@ function buildProgressSetPoint(mode, row, index) {
     const e1rm = estimateSetOneRepMax(row.weightKg, row.reps);
     return {
       x: index + 1,
-      y: row.weightKg,
-      value: row.weightKg,
+      y: toDisplayWeight(row.weightKg, unit),
+      value: toDisplayWeight(row.weightKg, unit),
       label: xLabel,
       xLabel,
       title,
-      subtitle: `${formatWeight(row.weightKg)} kg × ${row.reps} reps · Est. 1RM ${formatWeight(e1rm)} kg`,
+      subtitle: `${formatWeightWithUnit(row.weightKg, unit)} × ${row.reps} reps · Est. 1RM ${formatWeightWithUnit(e1rm, unit)}`,
     };
   }
   if (mode === 'reps') {

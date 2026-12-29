@@ -72,26 +72,58 @@ export async function loadWorkout(workoutId) {
     `
       SELECT
         exercises.id AS exercise_id,
+        workout_sessions.id AS session_id,
+        sets.set_number,
         sets.weight_kg,
-        sets.reps
+        sets.reps,
+        sets.duration_seconds,
+        sets.set_type
       FROM sets
       JOIN workout_exercises ON workout_exercises.id = sets.workout_exercise_id
       JOIN exercises ON exercises.id = workout_exercises.exercise_id
       JOIN workout_sessions ON workout_sessions.id = workout_exercises.workout_id
       WHERE sets.completed = 1
         AND workout_sessions.id != ?
-      ORDER BY workout_sessions.started_at DESC, sets.set_number ASC;
+        AND workout_sessions.finished_at IS NOT NULL
+      ORDER BY workout_sessions.finished_at DESC, sets.set_number ASC;
     `,
     [workoutId],
   );
 
-  const previousByExercise = previousRows.reduce((grouped, row) => {
-    if (!grouped[row.exercise_id]) {
-      grouped[row.exercise_id] = [];
+  const previousByExercise = {};
+  const previousSessionByExercise = {};
+  const bestStatsByExercise = {};
+
+  for (const row of previousRows) {
+    if (!previousSessionByExercise[row.exercise_id]) {
+      previousSessionByExercise[row.exercise_id] = row.session_id;
     }
-    grouped[row.exercise_id].push(row);
-    return grouped;
-  }, {});
+    if (previousSessionByExercise[row.exercise_id] === row.session_id) {
+      if (!previousByExercise[row.exercise_id]) {
+        previousByExercise[row.exercise_id] = [];
+      }
+      previousByExercise[row.exercise_id].push(row);
+    }
+
+    if (row.set_type !== 'warmup') {
+      const weight = Number(row.weight_kg || 0);
+      const reps = Number(row.reps || 0);
+      const e1rm = weight > 0 && reps > 0 ? weight * (1 + reps / 30) : 0;
+      const duration = Number(row.duration_seconds || 0);
+      const currentBest = bestStatsByExercise[row.exercise_id] || {
+        bestWeightKg: 0,
+        bestE1rm: 0,
+        bestReps: 0,
+        bestDurationSeconds: 0,
+      };
+      bestStatsByExercise[row.exercise_id] = {
+        bestWeightKg: Math.max(currentBest.bestWeightKg, weight),
+        bestE1rm: Math.max(currentBest.bestE1rm, e1rm),
+        bestReps: Math.max(currentBest.bestReps, reps),
+        bestDurationSeconds: Math.max(currentBest.bestDurationSeconds, duration),
+      };
+    }
+  }
 
   const setsByWorkoutExercise = setRows.reduce((grouped, row) => {
     if (!grouped[row.workout_exercise_id]) {
@@ -106,9 +138,50 @@ export async function loadWorkout(workoutId) {
     exercises: workoutExercises.map((exercise) => ({
       ...exercise,
       last: formatPrevious(previousByExercise[exercise.exercise_id]),
+      previousSets: previousByExercise[exercise.exercise_id] || [],
+      bestStats: bestStatsByExercise[exercise.exercise_id] || {
+        bestWeightKg: 0,
+        bestE1rm: 0,
+        bestReps: 0,
+        bestDurationSeconds: 0,
+      },
       sets: setsByWorkoutExercise[exercise.id] || [],
     })),
   };
+}
+
+export async function getActiveWorkoutBanner() {
+  const db = await getDatabase();
+  const active = await db.getFirstAsync(
+    `
+      SELECT
+        workout_sessions.id,
+        workout_sessions.started_at,
+        COUNT(workout_exercises.id) AS exercise_count
+      FROM workout_sessions
+      LEFT JOIN workout_exercises ON workout_exercises.workout_id = workout_sessions.id
+      WHERE workout_sessions.finished_at IS NULL
+      GROUP BY workout_sessions.id
+      ORDER BY workout_sessions.started_at DESC
+      LIMIT 1;
+    `,
+  );
+  return active || null;
+}
+
+export async function listAllExercises() {
+  const db = await getDatabase();
+  return db.getAllAsync(
+    `
+      SELECT id, name, muscle_group, equipment, tracking_mode, favorite_at
+      FROM exercises
+      WHERE archived_at IS NULL
+      ORDER BY
+        CASE WHEN favorite_at IS NOT NULL THEN 0 ELSE 1 END,
+        favorite_at DESC,
+        name ASC;
+    `,
+  );
 }
 
 export async function listAvailableExercises(workoutId) {
@@ -309,6 +382,17 @@ export async function setSetCompleted(setId, completed) {
   return db.runAsync(
     'UPDATE sets SET completed = ? WHERE id = ?;',
     [completed ? 1 : 0, setId],
+  );
+}
+
+export async function setSetType(setId, setType) {
+  const db = await getDatabase();
+  await assertSetExists(db, setId);
+  const validTypes = ['normal', 'warmup', 'failure'];
+  const nextType = validTypes.includes(setType) ? setType : 'normal';
+  return db.runAsync(
+    'UPDATE sets SET set_type = ?, updated_at = ? WHERE id = ?;',
+    [nextType, new Date().toISOString(), setId],
   );
 }
 
@@ -1050,6 +1134,61 @@ export async function createTemplateFromWorkout(workoutId, name) {
   });
 
   return templateId;
+}
+
+export async function saveTemplate({ id = null, name, notes = '', exercises = [] }) {
+  const db = await getDatabase();
+  const cleanName = String(name || '').trim();
+  if (!cleanName) {
+    throw new Error('Template name is required.');
+  }
+  if (!Array.isArray(exercises) || exercises.length === 0) {
+    throw new Error('Add at least one exercise to the template.');
+  }
+
+  let targetId = id;
+  const now = new Date().toISOString();
+
+  await db.withTransactionAsync(async () => {
+    if (targetId) {
+      await db.runAsync(
+        'UPDATE workout_templates SET name = ?, notes = ?, updated_at = ? WHERE id = ?;',
+        [cleanName, String(notes || '').trim(), now, targetId],
+      );
+      await db.runAsync('DELETE FROM template_exercises WHERE template_id = ?;', [targetId]);
+    } else {
+      const result = await db.runAsync(
+        'INSERT INTO workout_templates (name, notes, updated_at) VALUES (?, ?, ?);',
+        [cleanName, String(notes || '').trim(), now],
+      );
+      targetId = result.lastInsertRowId;
+    }
+
+    let position = 0;
+    for (const item of exercises) {
+      const plannedSets = Math.max(1, Math.min(20, Number.parseInt(item.plannedSets, 10) || 3));
+      const targetReps = String(item.targetReps || '').trim();
+      await db.runAsync(
+        `
+          INSERT INTO template_exercises
+            (template_id, exercise_id, position, notes, planned_sets, target_reps, target_weight_kg)
+          VALUES (?, ?, ?, ?, ?, ?, ?);
+        `,
+        [
+          targetId,
+          item.exerciseId,
+          position,
+          String(item.notes || '').trim(),
+          plannedSets,
+          targetReps,
+          item.targetWeightKg ?? null,
+        ],
+      );
+      position += 1;
+    }
+  });
+
+  return targetId;
 }
 
 export async function startWorkoutFromTemplate(templateId) {

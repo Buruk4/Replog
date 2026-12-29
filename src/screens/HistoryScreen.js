@@ -24,6 +24,8 @@ import {
 } from "../constants/theme";
 import { OverflowMenu } from "../components/OverflowMenu";
 import { WorkoutAnalysisModal } from "../components/WorkoutAnalysisModal";
+import { useWeightUnit } from "../context/UnitContext";
+import { formatNumber, formatWeightWithUnit, toDisplayWeight, toStorageKg } from "../utils/units";
 import {
   createTemplateFromWorkout,
   deleteCompletedWorkout,
@@ -33,10 +35,11 @@ import {
 } from "../services/workoutService";
 
 export function HistoryScreen() {
+  const { unit } = useWeightUnit();
   const [sessions, setSessions] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [query, setQuery] = useState("");
-  const [monthOffset, setMonthOffset] = useState(0);
+  const [selectedMonthKey, setSelectedMonthKey] = useState(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [toast, setToast] = useState("");
@@ -57,8 +60,8 @@ export function HistoryScreen() {
   }, []);
 
   const model = useMemo(
-    () => buildHistoryModel(sessions || [], query, monthOffset),
-    [sessions, query, monthOffset],
+    () => buildHistoryModel(sessions || [], query, selectedMonthKey),
+    [sessions, query, selectedMonthKey],
   );
 
   async function refreshHistory() {
@@ -74,7 +77,7 @@ export function HistoryScreen() {
           exercise.sets.map((set) => [
             set.id,
             {
-              weightKg: formatWeight(set.weight_kg),
+              weightKg: formatNumber(toDisplayWeight(set.weight_kg, unit)),
               reps: String(set.reps),
               durationSeconds: set.duration_seconds
                 ? formatDuration(set.duration_seconds)
@@ -92,10 +95,14 @@ export function HistoryScreen() {
     }
 
     const updates = editingSession.exercises.flatMap((exercise) =>
-      exercise.sets.map((set) => ({
-        setId: set.id,
-        ...editValues[set.id],
-      })),
+      exercise.sets.map((set) => {
+        const draft = editValues[set.id] || {};
+        return {
+          setId: set.id,
+          ...draft,
+          weightKg: String(toStorageKg(draft.weightKg, unit)),
+        };
+      }),
     );
 
     setSavingEdits(true);
@@ -221,32 +228,38 @@ export function HistoryScreen() {
         <StateCard
           icon="history"
           title="No logged workouts"
-          body="Finish a workout and it will appear here."
+          body={selectedMonthKey ? "No workouts in this month. Try switching to All Months." : "Finish a workout and it will appear here."}
         />
       ) : (
-        model.filtered.map((session) => (
-          <SessionCard
-            key={session.id}
-            session={session}
-            expanded={expandedId === session.id}
-            onToggleExpanded={() =>
-              setExpandedId(expandedId === session.id ? null : session.id)
-            }
-            onRepeat={async () => {
-              try {
-                await repeatWorkoutFromSession(session.id);
-                setToast("Workout repeated into active session");
-                setTimeout(() => setToast(""), 2000);
-              } catch (error) {
-                setToast(error.message);
-                setTimeout(() => setToast(""), 2400);
-              }
-            }}
-            onEdit={() => handleEditSession(session)}
-            onDelete={() => handleDeleteSession(session)}
-            onSaveTemplate={() => handleSaveTemplate(session)}
-            onAnalyze={() => setAnalysisWorkoutId(session.id)}
-          />
+        model.groups.map((group) => (
+          <View key={group.key} style={styles.monthGroup}>
+            <Text style={styles.monthGroupTitle}>{group.label}</Text>
+            {group.items.map((session) => (
+              <SessionCard
+                key={session.id}
+                session={session}
+                unit={unit}
+                expanded={expandedId === session.id}
+                onToggleExpanded={() =>
+                  setExpandedId(expandedId === session.id ? null : session.id)
+                }
+                onRepeat={async () => {
+                  try {
+                    await repeatWorkoutFromSession(session.id);
+                    setToast("Workout repeated into active session");
+                    setTimeout(() => setToast(""), 2000);
+                  } catch (error) {
+                    setToast(error.message);
+                    setTimeout(() => setToast(""), 2400);
+                  }
+                }}
+                onEdit={() => handleEditSession(session)}
+                onDelete={() => handleDeleteSession(session)}
+                onSaveTemplate={() => handleSaveTemplate(session)}
+                onAnalyze={() => setAnalysisWorkoutId(session.id)}
+              />
+            ))}
+          </View>
         ))
       )}
 
@@ -264,27 +277,42 @@ export function HistoryScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
-            <Text style={styles.cardTitle}>Choose Month</Text>
-            <View style={styles.calendarControls}>
-              <Button
-                variant="ghost"
-                title="Previous"
-                icon="chevron-left"
-                onPress={() => setMonthOffset(monthOffset - 1)}
-                style={styles.monthButton}
-              />
-              <Text style={styles.monthTitle}>{model.monthLabel}</Text>
-              <Button
-                variant="ghost"
-                title="Next"
-                icon="chevron-right"
-                iconPosition="end"
-                onPress={() => setMonthOffset(Math.min(0, monthOffset + 1))}
-                style={styles.monthButton}
-              />
-            </View>
+            <Text style={styles.cardTitle}>Filter by Month</Text>
+            <ScrollView style={styles.monthList} showsVerticalScrollIndicator={false}>
+              <Pressable
+                style={[styles.monthOption, selectedMonthKey === null && styles.monthOptionActive]}
+                onPress={() => {
+                  setSelectedMonthKey(null);
+                  setCalendarOpen(false);
+                }}
+              >
+                <Text style={[styles.monthOptionText, selectedMonthKey === null && styles.monthOptionTextActive]}>
+                  All Months
+                </Text>
+                <Text style={styles.subtle}>{sessions.length} total</Text>
+              </Pressable>
+              {model.availableMonths.map((month) => {
+                const active = selectedMonthKey === month.key;
+                return (
+                  <Pressable
+                    key={month.key}
+                    style={[styles.monthOption, active && styles.monthOptionActive]}
+                    onPress={() => {
+                      setSelectedMonthKey(month.key);
+                      setCalendarOpen(false);
+                    }}
+                  >
+                    <Text style={[styles.monthOptionText, active && styles.monthOptionTextActive]}>
+                      {month.label}
+                    </Text>
+                    <Text style={styles.subtle}>{month.count}</Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
             <Button
-              title="Done"
+              variant="secondary"
+              title="Close"
               onPress={() => setCalendarOpen(false)}
               style={styles.doneButton}
             />
@@ -344,8 +372,8 @@ export function HistoryScreen() {
                             }
                             keyboardType="decimal-pad"
                             editable={!savingEdits}
-                            accessibilityLabel={`Set ${set.set_number} weight in kilograms`}
-                            placeholder="kg"
+                            accessibilityLabel={`Set ${set.set_number} weight in ${unit}`}
+                            placeholder={unit}
                             placeholderTextColor={colors.outline}
                           />
                         ) : null}
@@ -429,6 +457,7 @@ export function HistoryScreen() {
 
 function SessionCard({
   session,
+  unit,
   expanded,
   onToggleExpanded,
   onRepeat,
@@ -444,7 +473,7 @@ function SessionCard({
           <Text style={styles.sessionDate}>{session.dateLabel}</Text>
           <Text style={styles.sessionMeta} numberOfLines={1}>
             {session.durationLabel} · {session.set_count || 0} sets ·{" "}
-            {formatWeight(session.volume_kg)} kg
+            {formatWeightWithUnit(session.volume_kg, unit)}
           </Text>
         </View>
         <OverflowMenu
@@ -590,7 +619,7 @@ function SessionCard({
                             Set {set.set_number}
                           </Text>
                           {"  "}
-                          {formatSetDisplay(set)}
+                          {formatSetDisplay(set, unit)}
                         </Text>
                         <Text
                           style={[
@@ -619,16 +648,30 @@ function SessionCard({
   );
 }
 
-function buildHistoryModel(sessions, query, monthOffset) {
+function buildHistoryModel(sessions, query, selectedMonthKey) {
   const now = new Date();
-  const selected = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
-  const monthSessions = sessions.filter((session) => {
+  const monthMap = new Map();
+  for (const session of sessions) {
     const date = new Date(session.finished_at);
-    return (
-      date.getMonth() === selected.getMonth() &&
-      date.getFullYear() === selected.getFullYear()
-    );
-  });
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const label = date.toLocaleDateString(undefined, {
+      month: "long",
+      year: "numeric",
+    });
+    const existing = monthMap.get(key) || { key, label, count: 0 };
+    existing.count += 1;
+    monthMap.set(key, existing);
+  }
+  const availableMonths = Array.from(monthMap.values());
+
+  const monthFiltered = selectedMonthKey
+    ? sessions.filter((session) => {
+        const date = new Date(session.finished_at);
+        const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+        return key === selectedMonthKey;
+      })
+    : sessions;
+
   const dayCounts = Array(7).fill(0);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   sessions.forEach((session) => {
@@ -646,31 +689,43 @@ function buildHistoryModel(sessions, query, monthOffset) {
   const maxDayCount = Math.max(...dayCounts, 1);
   const lowered = query.trim().toLowerCase();
 
-  return {
-    monthLabel: selected.toLocaleDateString(undefined, {
+  const filtered = lowered
+    ? monthFiltered.filter((session) =>
+        [
+          session.dateLabel,
+          ...session.exercises.map((exercise) => exercise.name),
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(lowered),
+      )
+    : monthFiltered;
+
+  const groupMap = new Map();
+  for (const session of filtered) {
+    const date = new Date(session.finished_at);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const label = date.toLocaleDateString(undefined, {
       month: "long",
       year: "numeric",
-    }),
-    monthSessions: monthSessions.length,
-    weeklyAverage: (monthSessions.length / 4).toFixed(1),
-    weekActivity: dayCounts.map((count) => count / maxDayCount),
-    filtered: lowered
-      ? monthSessions.filter((session) =>
-          [
-            session.dateLabel,
-            ...session.exercises.map((exercise) => exercise.name),
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(lowered),
-        )
-      : monthSessions,
-  };
-}
+    });
+    if (!groupMap.has(key)) {
+      groupMap.set(key, { key, label, items: [] });
+    }
+    groupMap.get(key).items.push(session);
+  }
 
-function formatWeight(weight) {
-  const rounded = Math.round(Number(weight || 0) * 10) / 10;
-  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const activeMonth = selectedMonthKey ? monthMap.get(selectedMonthKey) : null;
+
+  return {
+    monthLabel: activeMonth ? activeMonth.label : "All Months",
+    monthSessions: monthFiltered.length,
+    weeklyAverage: (sessions.length / Math.max(1, availableMonths.length * 4)).toFixed(1),
+    weekActivity: dayCounts.map((count) => count / maxDayCount),
+    availableMonths,
+    filtered,
+    groups: Array.from(groupMap.values()),
+  };
 }
 
 function formatDuration(seconds) {
@@ -680,10 +735,10 @@ function formatDuration(seconds) {
   return `${minutes}:${String(secs).padStart(2, "0")}`;
 }
 
-function formatSetDisplay(set) {
+function formatSetDisplay(set, unit = "kg") {
   const mode = (set.tracking_mode || "weighted").toString();
   if (mode === "weighted") {
-    return `${formatWeight(set.weight_kg)} kg x ${set.reps} reps`;
+    return `${formatWeightWithUnit(set.weight_kg, unit)} × ${set.reps} reps`;
   }
   if (mode === "reps") {
     return `${set.reps} reps`;
@@ -1031,5 +1086,35 @@ const styles = StyleSheet.create({
   },
   editActionBtn: {
     flex: 1,
+  },
+  monthGroup: {
+    gap: 10,
+  },
+  monthGroupTitle: {
+    ...typography.kicker,
+    color: colors.onSurfaceVariant,
+    marginTop: spacing.xs,
+  },
+  monthList: {
+    maxHeight: 280,
+  },
+  monthOption: {
+    minHeight: 46,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    marginBottom: 4,
+  },
+  monthOptionActive: {
+    backgroundColor: colors.primaryTint,
+  },
+  monthOptionText: {
+    ...typography.bodyStrong,
+    color: colors.onSurface,
+  },
+  monthOptionTextActive: {
+    color: colors.primary,
   },
 });

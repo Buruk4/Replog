@@ -3,9 +3,12 @@ import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../components/Button';
 import { colors, radius, spacing, typography } from '../constants/theme';
+import { useWeightUnit } from '../context/UnitContext';
 import { discardActiveWorkout, getHomeSummary } from '../services/workoutService';
+import { formatWeightWithUnit } from '../utils/units';
 
 export function HomeScreen({ onStartWorkout, onOpenHistory }) {
+  const { unit } = useWeightUnit();
   const [summary, setSummary] = useState(null);
   const [summaryError, setSummaryError] = useState(null);
 
@@ -170,7 +173,7 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
         <View style={styles.statsGrid}>
           <Metric label="Exercises" value={String(lastSession.exercise_count || 0)} />
           <Metric label="Total Sets" value={String(lastSession.set_count || 0)} />
-          <Metric label="Volume" value={`${formatWeight(lastSession.volume_kg)}kg`} />
+          <Metric label="Volume" value={formatWeightWithUnit(lastSession.volume_kg, unit)} />
         </View>
       </View>
       ) : null}

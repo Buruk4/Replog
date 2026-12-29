@@ -2,7 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const DATABASE_NAME = 'replog.db';
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const PREFERENCE_UNIT_KEY = 'replog.weightUnit';
 const DEFAULT_REST_SECONDS_KEY = 'replog.defaultRestSeconds';
 
@@ -265,6 +265,13 @@ export async function initializeDatabase() {
     });
   }
 
+  if (currentVersion < 7) {
+    await db.withTransactionAsync(async () => {
+      await addColumnIfMissing(db, 'sets', 'set_type', "TEXT NOT NULL DEFAULT 'normal'");
+      await db.execAsync('PRAGMA user_version = 7;');
+    });
+  }
+
   const savedUnit = await AsyncStorage.getItem(PREFERENCE_UNIT_KEY);
   if (!savedUnit) {
     await AsyncStorage.setItem(PREFERENCE_UNIT_KEY, 'kg');
@@ -275,6 +282,9 @@ export async function initializeDatabase() {
   }
 
   await ensureStarterExercises(db);
+  if (currentVersion < 7) {
+    await ensureStarterTemplates(db);
+  }
 
   return db;
 }
@@ -291,6 +301,68 @@ async function ensureStarterExercises(db) {
       `,
       [exercise.name, exercise.muscle_group, exercise.equipment, exercise.tracking_mode, exercise.name],
     );
+  }
+}
+
+async function ensureStarterTemplates(db) {
+  const countRow = await db.getFirstAsync('SELECT COUNT(*) AS count FROM workout_templates;');
+  if (Number(countRow?.count || 0) > 0) {
+    return;
+  }
+
+  const starterPlans = [
+    {
+      name: 'Push Day',
+      notes: 'Chest, shoulders, and triceps',
+      exercises: [
+        { name: 'Barbell Bench Press', plannedSets: 4, targetReps: '6-8' },
+        { name: 'Incline Dumbbell Press', plannedSets: 3, targetReps: '8-10' },
+        { name: 'Push-ups', plannedSets: 3, targetReps: '12-15' },
+      ],
+    },
+    {
+      name: 'Pull & Core',
+      notes: 'Back, biceps, and core stability',
+      exercises: [
+        { name: 'Barbell Row', plannedSets: 4, targetReps: '8-10' },
+        { name: 'Pull-ups', plannedSets: 3, targetReps: '6-10' },
+        { name: 'Plank', plannedSets: 3, targetReps: '45s' },
+      ],
+    },
+    {
+      name: 'Lower Body',
+      notes: 'Quads, hamstrings, and conditioning',
+      exercises: [
+        { name: 'Back Squat', plannedSets: 4, targetReps: '5-8' },
+        { name: 'Romanian Deadlift', plannedSets: 3, targetReps: '8-10' },
+        { name: 'Cycling', plannedSets: 1, targetReps: '10m' },
+      ],
+    },
+  ];
+
+  for (const plan of starterPlans) {
+    const result = await db.runAsync(
+      'INSERT INTO workout_templates (name, notes) VALUES (?, ?);',
+      [plan.name, plan.notes],
+    );
+    const templateId = result.lastInsertRowId;
+    let position = 0;
+    for (const item of plan.exercises) {
+      const exercise = await db.getFirstAsync(
+        'SELECT id FROM exercises WHERE name = ? LIMIT 1;',
+        [item.name],
+      );
+      if (exercise) {
+        await db.runAsync(
+          `
+            INSERT INTO template_exercises (template_id, exercise_id, position, planned_sets, target_reps)
+            VALUES (?, ?, ?, ?, ?);
+          `,
+          [templateId, exercise.id, position, item.plannedSets, item.targetReps],
+        );
+        position += 1;
+      }
+    }
   }
 }
 

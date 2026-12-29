@@ -17,7 +17,9 @@ import { Button } from '../components/Button';
 import { OverflowMenu } from '../components/OverflowMenu';
 import { SearchBar, StateCard, ToastBanner } from '../components/ScreenPrimitives';
 import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
+import { useWeightUnit } from '../context/UnitContext';
 import { EXERCISE_TRACKING_MODES } from '../db/database';
+import { formatWeightWithUnit } from '../utils/units';
 import {
   EXERCISE_FILTERS,
   TRACKING_MODE_FILTERS,
@@ -34,6 +36,7 @@ import {
 } from '../services/workoutService';
 
 export function ExerciseLibraryScreen() {
+  const { unit } = useWeightUnit();
   const [exercises, setExercises] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [query, setQuery] = useState('');
@@ -294,6 +297,7 @@ export function ExerciseLibraryScreen() {
                 <ExerciseCard
                   key={exercise.id}
                   exercise={exercise}
+                  unit={unit}
                   onAdd={handleAdd}
                   onArchive={handleArchive}
                   onToggleFavorite={handleToggleFavorite}
@@ -461,7 +465,7 @@ export function ExerciseLibraryScreen() {
   );
 }
 
-function ExerciseCard({ exercise, onAdd, onArchive, onToggleFavorite, onEdit }) {
+function ExerciseCard({ exercise, unit, onAdd, onArchive, onToggleFavorite, onEdit }) {
   const hasRecord = Number(exercise.completed_sets || 0) > 0;
   const isFavorite = Boolean(exercise.favorite_at);
   const mode = exercise.tracking_mode || 'weighted';
@@ -493,7 +497,7 @@ function ExerciseCard({ exercise, onAdd, onArchive, onToggleFavorite, onEdit }) 
           <Text style={[styles.modeLabel, { color: modeInfo.color }]}>{modeInfo.label}</Text>
         </View>
       </View>
-      <Text style={styles.recordValue} numberOfLines={1}>{formatRecord(exercise)}</Text>
+      <Text style={styles.recordValue} numberOfLines={1}>{formatRecord(exercise, unit)}</Text>
       <Pressable
         style={styles.addButton}
         onPress={() => onAdd(exercise)}
@@ -517,11 +521,11 @@ function ExerciseCard({ exercise, onAdd, onArchive, onToggleFavorite, onEdit }) 
   );
 }
 
-function formatRecord(exercise) {
+function formatRecord(exercise, unit = 'kg') {
   const mode = exercise.tracking_mode || 'weighted';
   if (mode === 'weighted') {
     return Number(exercise.best_weight_kg || 0) > 0
-      ? `${formatWeight(exercise.best_weight_kg)} kg`
+      ? formatWeightWithUnit(exercise.best_weight_kg, unit)
       : '—';
   }
   if (mode === 'reps') {

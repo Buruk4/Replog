@@ -1,15 +1,22 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vibration, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../components/Button';
+import { PlateCalculatorModal } from '../components/PlateCalculatorModal';
 import { SearchBar, StateCard } from '../components/ScreenPrimitives';
-import { WorkoutAppreciationModal } from '../components/WorkoutAppreciationModal';
 import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
 import { EXERCISE_FILTERS, matchesExerciseMuscleFilter } from '../constants/exerciseFilters';
 import { OverflowMenu } from '../components/OverflowMenu';
-import { claimWorkoutAppreciation } from '../services/motivationService';
+import { useWeightUnit } from '../context/UnitContext';
 import { syncMotivationNotifications } from '../services/notificationService';
+import {
+  formatNumber,
+  formatWeightWithUnit,
+  getWeightStep,
+  toDisplayWeight,
+  toStorageKg,
+} from '../utils/units';
 import {
   addExerciseToWorkout,
   addSetToWorkoutExercise,
@@ -23,6 +30,7 @@ import {
   moveWorkoutExercise,
   removeExerciseFromWorkout,
   setSetCompleted,
+  setSetType,
   toggleExerciseFavorite,
   updateWorkoutExerciseNotes,
   updateWorkoutNotes,
@@ -31,6 +39,7 @@ import {
 import { getDefaultRestSeconds } from '../db/database';
 
 export function ActiveWorkoutScreen({ onBack }) {
+  const { unit } = useWeightUnit();
   const { width } = useWindowDimensions();
   const compact = width < 380;
   const [workout, setWorkout] = useState(null);
@@ -48,7 +57,7 @@ export function ActiveWorkoutScreen({ onBack }) {
   const [restPaused, setRestPaused] = useState(false);
   const [setTimers, setSetTimers] = useState({});
   const [finishing, setFinishing] = useState(false);
-  const [appreciation, setAppreciation] = useState(null);
+  const [plateCalcWeight, setPlateCalcWeight] = useState(null);
 
   const refreshWorkout = useCallback(async (workoutId) => {
     const nextWorkout = await loadWorkout(workoutId);
@@ -101,6 +110,7 @@ export function ActiveWorkoutScreen({ onBack }) {
       setRestRemaining(remaining);
       if (remaining === 0) {
         setRestTargetAt(null);
+        Vibration.vibrate([0, 220, 120, 220]);
       }
     };
     update();
@@ -118,12 +128,12 @@ export function ActiveWorkoutScreen({ onBack }) {
 
   const totalVolume = useMemo(() => {
     if (!workout) {
-      return '0 kg';
+      return formatWeightWithUnit(0, unit);
     }
 
-    const volume = workout.exercises.reduce((sum, exercise) => {
+    const volumeKg = workout.exercises.reduce((sum, exercise) => {
       const exerciseVolume = exercise.sets.reduce((setSum, set) => {
-        if (!set.completed) {
+        if (!set.completed || set.set_type === 'warmup') {
           return setSum;
         }
         return setSum + Number(set.weight_kg || 0) * Number(set.reps || 0);
@@ -132,8 +142,8 @@ export function ActiveWorkoutScreen({ onBack }) {
       return sum + exerciseVolume;
     }, 0);
 
-    return `${formatWeight(volume)} kg`;
-  }, [workout]);
+    return formatWeightWithUnit(volumeKg, unit);
+  }, [unit, workout]);
 
   const completedSets = useMemo(() => {
     if (!workout) {
@@ -221,6 +231,16 @@ export function ActiveWorkoutScreen({ onBack }) {
     }
   }
 
+  async function handleCycleSetType(set) {
+    if (!workout?.session?.id) {
+      return;
+    }
+    const order = ['normal', 'warmup', 'failure'];
+    const currentIndex = order.indexOf(set.set_type || 'normal');
+    const nextType = order[(currentIndex + 1) % order.length];
+    await runMutation(() => setSetType(set.id, nextType));
+  }
+
   async function handleDuplicateSet(set) {
     await runMutation(() => duplicateSet(set.id));
   }
@@ -277,24 +297,12 @@ export function ActiveWorkoutScreen({ onBack }) {
     try {
       await finishWorkout(workout.session.id);
       syncMotivationNotifications().catch(() => {});
-      const nextAppreciation = await claimWorkoutAppreciation(workout.session.id).catch(
-        () => null,
-      );
-      if (nextAppreciation && !nextAppreciation.alreadyShown) {
-        setAppreciation(nextAppreciation);
-        return;
-      }
       onBack();
     } catch (nextError) {
       setError(nextError);
     } finally {
       setFinishing(false);
     }
-  }
-
-  function handleCloseAppreciation() {
-    setAppreciation(null);
-    onBack();
   }
 
   function handleDiscardWorkout() {
@@ -527,6 +535,7 @@ export function ActiveWorkoutScreen({ onBack }) {
             <OverflowMenu
               accessibilityLabel="Active workout options"
               options={[
+                { label: 'Plate calculator', icon: 'calculate', onPress: () => setPlateCalcWeight(0) },
                 { label: 'Discard active workout', icon: 'delete-outline', destructive: true, onPress: handleDiscardWorkout },
               ]}
             />
@@ -589,15 +598,18 @@ export function ActiveWorkoutScreen({ onBack }) {
           <ExerciseCard
             key={exercise.id}
             exercise={exercise}
+            unit={unit}
             compact={compact}
             onAddSet={handleAddSet}
             onSaveSet={handleSaveSet}
             onToggleSet={handleToggleSet}
+            onCycleSetType={handleCycleSetType}
             onDeleteSet={handleDeleteSet}
             onDuplicateSet={handleDuplicateSet}
             onRemoveExercise={handleRemoveExercise}
             onMoveExercise={handleMoveExercise}
             onSaveNotes={handleSaveExerciseNotes}
+            onOpenPlateCalc={(weight) => setPlateCalcWeight(weight)}
             savingId={savingId}
             onFinishTimedSet={handleFinishTimedSet}
             onSaveTimedSetValues={handleSaveTimedSetValues}
@@ -636,10 +648,10 @@ export function ActiveWorkoutScreen({ onBack }) {
           }
         }}
       />
-      <WorkoutAppreciationModal
-        visible={Boolean(appreciation)}
-        appreciation={appreciation}
-        onClose={handleCloseAppreciation}
+      <PlateCalculatorModal
+        visible={plateCalcWeight !== null}
+        initialWeight={plateCalcWeight}
+        onClose={() => setPlateCalcWeight(null)}
       />
     </View>
   );
@@ -790,15 +802,18 @@ function SessionNotes({ notes, onSave }) {
 
 function ExerciseCard({
   exercise,
+  unit,
   compact,
   onAddSet,
   onSaveSet,
   onToggleSet,
+  onCycleSetType,
   onDeleteSet,
   onDuplicateSet,
   onRemoveExercise,
   onMoveExercise,
   onSaveNotes,
+  onOpenPlateCalc,
   savingId,
   onFinishTimedSet,
   onSaveTimedSetValues,
@@ -809,6 +824,17 @@ function ExerciseCard({
 }) {
   const mode = exercise.tracking_mode || 'weighted';
   const modeInfo = trackingModeStyle[mode];
+  const prevByNumber = useMemo(() => {
+    const map = {};
+    for (const prev of exercise.previousSets || []) {
+      map[prev.set_number] = prev;
+    }
+    return map;
+  }, [exercise.previousSets]);
+
+  const firstWeight = exercise.sets?.[0]?.weight_kg
+    ? toDisplayWeight(exercise.sets[0].weight_kg, unit)
+    : 0;
 
   return (
     <View style={[styles.exerciseCard, modeInfo && { borderLeftWidth: 4, borderLeftColor: modeInfo.color }]}>
@@ -821,11 +847,16 @@ function ExerciseCard({
             </View>
             <Text style={styles.muscleBadge}>{exercise.muscle_group}</Text>
           </View>
-          <Text style={styles.cardSubtle}>Last time: {exercise.last}</Text>
+          <Text style={styles.cardSubtle}>
+            Last time: {formatLastSummary(exercise.previousSets, mode, unit)}
+          </Text>
         </View>
         <OverflowMenu
           accessibilityLabel={`${exercise.name} options`}
           options={[
+            ...(mode === 'weighted'
+              ? [{ label: 'Plate calculator', icon: 'calculate', onPress: () => onOpenPlateCalc(firstWeight) }]
+              : []),
             { label: 'Move exercise up', icon: 'keyboard-arrow-up', onPress: () => onMoveExercise(exercise, 'up') },
             { label: 'Move exercise down', icon: 'keyboard-arrow-down', onPress: () => onMoveExercise(exercise, 'down') },
             { label: 'Remove exercise', icon: 'delete-outline', destructive: true, onPress: () => onRemoveExercise(exercise) },
@@ -862,7 +893,7 @@ function ExerciseCard({
           <Text style={[styles.tableHead, styles.setColumn]}>SET</Text>
           <Text style={[styles.tableHead, compact ? styles.prevColumnCompact : styles.prevColumn]}>PREV</Text>
           {mode !== 'reps' && (
-            <Text style={[styles.tableHead, compact ? styles.inputColumnCompact : styles.inputColumn]}>KG</Text>
+            <Text style={[styles.tableHead, compact ? styles.inputColumnCompact : styles.inputColumn]}>{unit.toUpperCase()}</Text>
           )}
           <Text style={[styles.tableHead, compact ? styles.repsColumnCompact : styles.repsColumn]}>REPS</Text>
           <Text style={[styles.tableHead, styles.checkColumn]}>ACTIONS</Text>
@@ -894,8 +925,12 @@ function ExerciseCard({
             key={set.id}
             set={set}
             mode={mode}
+            unit={unit}
+            previousSet={prevByNumber[set.set_number] || null}
+            bestStats={exercise.bestStats}
             onSave={onSaveSet}
             onToggle={onToggleSet}
+            onCycleSetType={onCycleSetType}
             onDelete={onDeleteSet}
             onDuplicate={onDuplicateSet}
             saving={savingId === set.id}
@@ -939,26 +974,101 @@ function ExerciseNotes({ notes, onSave }) {
   );
 }
 
-function SetRow({ set, mode, onSave, onToggle, onDelete, onDuplicate, saving, compact }) {
-  const [weight, setWeight] = useState(formatWeight(set.weight_kg));
+function SetRow({
+  set,
+  mode,
+  unit,
+  previousSet,
+  bestStats,
+  onSave,
+  onToggle,
+  onCycleSetType,
+  onDelete,
+  onDuplicate,
+  saving,
+  compact,
+}) {
+  const [weight, setWeight] = useState(formatNumber(toDisplayWeight(set.weight_kg, unit)));
   const [reps, setReps] = useState(String(set.reps || 0));
   const [focusedField, setFocusedField] = useState(null);
 
   useEffect(() => {
-    setWeight(formatWeight(set.weight_kg));
+    setWeight(formatNumber(toDisplayWeight(set.weight_kg, unit)));
     setReps(String(set.reps || 0));
-  }, [set.id, set.reps, set.weight_kg]);
+  }, [set.id, set.reps, set.weight_kg, unit]);
 
-  const values = { weightKg: weight, reps };
+  const toStorageValues = (nextWeight, nextReps) => ({
+    weightKg: String(toStorageKg(nextWeight, unit)),
+    reps: nextReps,
+  });
+
+  const values = toStorageValues(weight, reps);
+  const setType = set.set_type || 'normal';
+  const isWarmup = setType === 'warmup';
+  const isFailure = setType === 'failure';
+
+  const prevLabel = previousSet
+    ? mode === 'reps'
+      ? `${previousSet.reps}r`
+      : `${formatNumber(toDisplayWeight(previousSet.weight_kg, unit))}×${previousSet.reps}`
+    : '—';
+
+  const isPr = Boolean(set.completed) && !isWarmup && isSetPersonalRecord(set, mode, bestStats);
+
+  function handleCopyPrevious() {
+    if (!previousSet) {
+      return;
+    }
+    const nextW = formatNumber(toDisplayWeight(previousSet.weight_kg, unit));
+    const nextR = String(previousSet.reps || 0);
+    setWeight(nextW);
+    setReps(nextR);
+    onSave(set.id, toStorageValues(nextW, nextR));
+  }
 
   return (
-    <View style={[styles.setRow, set.completed && styles.setRowDone]}>
+    <View style={[styles.setRow, set.completed && styles.setRowDone, isWarmup && styles.setRowWarmup]}>
       <View style={styles.setColumn}>
-        <View style={[styles.setNumber, set.completed && styles.setNumberDone]}>
-          <Text style={[styles.setNumberText, set.completed && styles.setNumberTextDone]}>{set.set_number}</Text>
-        </View>
+        <Pressable
+          style={[
+            styles.setNumber,
+            set.completed && styles.setNumberDone,
+            isWarmup && styles.setNumberWarmup,
+            isFailure && styles.setNumberFailure,
+          ]}
+          onPress={() => onCycleSetType(set)}
+          disabled={saving}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={`Set ${set.set_number} type ${setType}. Tap to cycle normal, warm-up, failure`}
+        >
+          <Text
+            style={[
+              styles.setNumberText,
+              set.completed && styles.setNumberTextDone,
+              isWarmup && styles.setNumberTextWarmup,
+              isFailure && styles.setNumberTextFailure,
+            ]}
+          >
+            {isWarmup ? 'W' : isFailure ? 'F' : set.set_number}
+          </Text>
+        </Pressable>
       </View>
-      <Text style={[styles.previousText, compact ? styles.prevColumnCompact : styles.prevColumn]}>—</Text>
+      <Pressable
+        style={compact ? styles.prevColumnCompact : styles.prevColumn}
+        onPress={handleCopyPrevious}
+        disabled={!previousSet || saving}
+        accessibilityRole={previousSet ? 'button' : undefined}
+        accessibilityLabel={previousSet ? `Copy previous set ${prevLabel}` : undefined}
+      >
+        <Text
+          style={[styles.previousText, previousSet && styles.previousTextTappable]}
+          numberOfLines={1}
+        >
+          {prevLabel}
+        </Text>
+        {isPr ? <Text style={styles.inlinePrTag}>PR</Text> : null}
+      </Pressable>
       {mode !== 'reps' && (
         <TextInput
           style={[
@@ -995,6 +1105,20 @@ function SetRow({ set, mode, onSave, onToggle, onDelete, onDuplicate, saving, co
           style={styles.setOverflowTrigger}
           disabled={saving}
           options={[
+            ...(mode === 'weighted'
+              ? [
+                  {
+                    label: `Bump +${getWeightStep(unit)} ${unit}`,
+                    icon: 'add',
+                    disabled: saving,
+                    onPress: () => {
+                      const bumped = formatNumber(Math.max(0, Number(weight || 0) + getWeightStep(unit)));
+                      setWeight(bumped);
+                      onSave(set.id, toStorageValues(bumped, reps));
+                    },
+                  },
+                ]
+              : []),
             { label: 'Duplicate set', icon: 'content-copy', disabled: saving, onPress: () => onDuplicate(set) },
             { label: 'Delete set', icon: 'delete-outline', destructive: true, disabled: saving, onPress: () => onDelete(set) },
           ]}
@@ -1273,6 +1397,37 @@ function formatElapsed(startedAt, tick) {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+function isSetPersonalRecord(set, mode, bestStats) {
+  if (!bestStats) {
+    return false;
+  }
+  if (mode === 'weighted') {
+    const w = Number(set.weight_kg || 0);
+    const r = Number(set.reps || 0);
+    const e1rm = w > 0 && r > 0 ? w * (1 + r / 30) : 0;
+    return bestStats.bestWeightKg > 0 && (w > bestStats.bestWeightKg || e1rm > bestStats.bestE1rm);
+  }
+  if (mode === 'reps') {
+    const r = Number(set.reps || 0);
+    return bestStats.bestReps > 0 && r > bestStats.bestReps;
+  }
+  return false;
+}
+
+function formatLastSummary(previousSets, mode, unit) {
+  if (!previousSets || !previousSets.length) {
+    return 'No previous sets';
+  }
+  const first = previousSets[0];
+  if (mode === 'reps') {
+    return `${previousSets.length} × ${first.reps || 0} reps`;
+  }
+  if (mode === 'timed') {
+    return `${previousSets.length} × ${formatDuration(first.duration_seconds)}`;
+  }
+  return `${previousSets.length} × ${formatNumber(toDisplayWeight(first.weight_kg, unit))} ${unit} × ${first.reps || 0}`;
+}
+
 function formatWeight(weight) {
   const rounded = Math.round(Number(weight || 0) * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
@@ -1472,6 +1627,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceLow,
   },
   setRowDone: { backgroundColor: 'rgba(181, 239, 104, 0.1)' },
+  setRowWarmup: { opacity: 0.85 },
   setColumn: { width: 30 },
   prevColumn: { flex: 1, minWidth: 36 },
   prevColumnCompact: { flex: 1, minWidth: 24 },
@@ -1560,9 +1716,27 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceVariant,
   },
   setNumberDone: { backgroundColor: 'rgba(181, 239, 104, 0.18)' },
+  setNumberWarmup: { backgroundColor: colors.tertiaryTint },
+  setNumberFailure: { backgroundColor: colors.secondaryTint },
   setNumberText: { ...typography.label, color: colors.onSurface },
   setNumberTextDone: { color: colors.primary },
-  previousText: { ...typography.label, color: colors.onSurfaceVariant },
+  setNumberTextWarmup: { color: colors.tertiary },
+  setNumberTextFailure: { color: colors.secondary },
+  previousText: { ...typography.labelSmall, color: colors.outline },
+  previousTextTappable: { color: colors.onSurfaceVariant },
+  inlinePrTag: {
+    ...typography.labelSmall,
+    fontSize: 9,
+    lineHeight: 12,
+    color: colors.onSecondary,
+    backgroundColor: colors.secondary,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 3,
+    marginTop: 2,
+    overflow: 'hidden',
+  },
   input: {
     height: 44,
     borderRadius: radius.sm,
