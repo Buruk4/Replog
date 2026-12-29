@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Button } from './Button';
+import { SectionHeader, ToggleSwitch } from './ScreenPrimitives';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import {
   MOTIVATION_TRIGGER_TYPES,
@@ -268,7 +269,7 @@ export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
 
   return (
     <View style={styles.wrap}>
-      <SectionTitle icon="favorite-border" title="Motivation & Notifications" right="LOCAL" />
+      <SectionHeader icon="favorite-border" title="Motivation & Notifications" right="LOCAL" />
 
       <View style={styles.card}>
         <View style={styles.rowBetween}>
@@ -468,34 +469,6 @@ export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
         )}
       </View>
     </View>
-  );
-}
-
-function SectionTitle({ icon, title, right }) {
-  return (
-    <View style={styles.sectionTitle}>
-      <View style={styles.inline}>
-        <MaterialIcons name={icon} size={18} color={colors.primary} />
-        <Text style={styles.kicker}>{title}</Text>
-      </View>
-      {right ? <Text style={styles.subtle}>{right}</Text> : null}
-    </View>
-  );
-}
-
-function ToggleSwitch({ value, onPress, disabled, label }) {
-  return (
-    <Pressable
-      style={[styles.toggle, value && styles.toggleActive, disabled && styles.disabled]}
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: Boolean(value), disabled: Boolean(disabled) }}
-      hitSlop={8}
-    >
-      <View style={[styles.toggleKnob, value && styles.toggleKnobActive]} />
-    </Pressable>
   );
 }
 

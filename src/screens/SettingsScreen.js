@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '../components/Button';
 import { MotivationSettingsSection } from '../components/MotivationSettingsSection';
+import { SectionHeader, StateCard, ToastBanner } from '../components/ScreenPrimitives';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { setDefaultRestSeconds, setWeightUnitPreference } from '../db/database';
 import { exportBackupFile, importBackupPayload, selectBackupFile } from '../services/backupService';
@@ -118,17 +119,20 @@ export function SettingsScreen() {
 
   if (!summary) {
     return (
-      <View style={styles.stateCard}>
-        {loadError ? null : <ActivityIndicator color={colors.primary} />}
-        <Text style={loadError ? styles.errorText : styles.subtle}>
-          {loadError ? `Settings unavailable: ${loadError.message}` : 'Loading settings'}
-        </Text>
-      </View>
+      <StateCard
+        loading={!loadError}
+        error={Boolean(loadError)}
+        icon="settings"
+        title={loadError ? 'Settings unavailable' : 'Loading settings'}
+        body={loadError ? loadError.message : 'Reading local preferences.'}
+      />
     );
   }
 
   return (
     <View style={styles.stack}>
+      <ToastBanner message={status} tone={statusIsError ? 'error' : 'success'} />
+
       <View style={styles.offlineBanner}>
         <View style={styles.iconTile}>
           <MaterialIcons name="wifi-off" size={20} color={colors.primary} />
@@ -140,10 +144,9 @@ export function SettingsScreen() {
           </View>
           <Text style={styles.subtle}>Zero network telemetry. Device-only SQLite store.</Text>
         </View>
-        <Text style={styles.localOnly}>Local Only</Text>
       </View>
 
-      <SectionTitle icon="fitness-center" title="Training Preferences" />
+      <SectionHeader icon="fitness-center" title="Training Preferences" />
       <View style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.flex}>
@@ -172,8 +175,11 @@ export function SettingsScreen() {
               value={restSeconds}
               onChangeText={setRestSeconds}
               onEndEditing={handleSaveRestSeconds}
+              onSubmitEditing={handleSaveRestSeconds}
+              returnKeyType="done"
               keyboardType="number-pad"
               placeholderTextColor={colors.outline}
+              accessibilityLabel="Default rest interval in seconds"
             />
             <Text style={styles.settingValue}>sec</Text>
           </View>
@@ -183,24 +189,13 @@ export function SettingsScreen() {
 
       <MotivationSettingsSection refreshKey={motivationRefreshKey} />
 
-      <SectionTitle icon="palette" title="Appearance & Display" />
+      <SectionHeader icon="palette" title="Appearance" />
       <View style={styles.card}>
-        <View style={styles.segment}>
-          <View style={[styles.segmentButton, styles.segmentButtonActive]}>
-            <Text style={styles.segmentTextActive}>Dark</Text>
-          </View>
-          <View style={styles.segmentButton}>
-            <Text style={styles.segmentText}>Light</Text>
-          </View>
-          <View style={styles.segmentButton}>
-            <Text style={styles.segmentText}>System</Text>
-          </View>
-        </View>
-        <ToggleRow label="High Contrast Mode" value="Off" />
-        <ToggleRow label="Keep Screen Awake" value="On" active />
+        <SettingRow label="Theme" value="Obsidian Kinetic (Dark)" />
+        <SettingRow label="Surface Contrast" value="High-contrast OLED" />
       </View>
 
-      <SectionTitle icon="storage" title="Data & Local Storage" right="SQLITE" />
+      <SectionHeader icon="storage" title="Data & Local Storage" right="SQLITE" />
       <View style={styles.card}>
         <View style={styles.storageCard}>
           <View style={styles.iconTile}>
@@ -218,6 +213,7 @@ export function SettingsScreen() {
         <SettingRow label="Active Workouts" value={String(summary.counts.active_workouts || 0)} />
         <SettingRow label="Completed Sets" value={String(summary.counts.completed_sets || 0)} />
         <Button
+          variant="secondary"
           title={exporting ? 'Preparing backup...' : 'Export JSON backup'}
           icon="ios-share"
           onPress={handleExportBackup}
@@ -225,6 +221,7 @@ export function SettingsScreen() {
           style={styles.exportButton}
         />
         <Button
+          variant="danger"
           title={importing ? 'Restoring backup...' : 'Import JSON backup'}
           icon="download"
           onPress={handleImportBackup}
@@ -234,7 +231,7 @@ export function SettingsScreen() {
         {status ? <Text style={statusIsError ? styles.errorText : styles.statusText}>{status}</Text> : null}
       </View>
 
-      <SectionTitle icon="info" title="About RepLog" />
+      <SectionHeader icon="info" title="About RepLog" />
       <View style={styles.card}>
         <View style={styles.rowBetween}>
           <View style={styles.inline}>
@@ -256,34 +253,11 @@ export function SettingsScreen() {
   );
 }
 
-function SectionTitle({ icon, title, right }) {
-  return (
-    <View style={styles.sectionTitle}>
-      <View style={styles.inline}>
-        <MaterialIcons name={icon} size={18} color={colors.primary} />
-        <Text style={styles.kicker}>{title}</Text>
-      </View>
-      {right ? <Text style={styles.subtle}>{right}</Text> : null}
-    </View>
-  );
-}
-
 function SettingRow({ label, value }) {
   return (
     <View style={styles.settingRow}>
       <Text style={styles.subtle}>{label}</Text>
       <Text style={styles.settingValue}>{value}</Text>
-    </View>
-  );
-}
-
-function ToggleRow({ label, value, active }) {
-  return (
-    <View style={styles.settingRow}>
-      <Text style={styles.subtle}>{label}</Text>
-      <View style={[styles.toggle, active && styles.toggleActive]}>
-        <View style={[styles.toggleKnob, active && styles.toggleKnobActive]} />
-      </View>
     </View>
   );
 }

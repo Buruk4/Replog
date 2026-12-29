@@ -118,6 +118,7 @@ export default function App() {
         activeTab={activeTab}
         onChangeTab={setActiveTab}
         onOpenSettings={() => setActiveTab('settings')}
+        onBack={() => setActiveTab('home')}
       >
         {screen}
       </AppShell>

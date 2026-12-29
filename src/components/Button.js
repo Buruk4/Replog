@@ -17,15 +17,27 @@ export function Button({
 }) {
   const defaultIconColor = variant === 'primary'
     ? colors.onPrimary
-    : variant === 'icon'
-      ? colors.onSurfaceVariant
-      : colors.primary;
+    : variant === 'danger'
+      ? colors.error
+      : variant === 'icon'
+        ? colors.onSurfaceVariant
+        : colors.primary;
   const iconColor = iconColorOverride || defaultIconColor;
   const isDisabled = Boolean(disabled);
+  const rippleColor = variant === 'primary'
+    ? 'rgba(22, 37, 11, 0.16)'
+    : 'rgba(232, 237, 243, 0.10)';
 
   return (
     <Pressable
-      style={[styles.button, styles[variant], isDisabled && styles.disabled, style]}
+      style={({ pressed }) => [
+        styles.button,
+        styles[variant],
+        pressed && !isDisabled && styles.pressed,
+        isDisabled && styles.disabled,
+        style,
+      ]}
+      android_ripple={isDisabled ? undefined : { color: rippleColor, borderless: variant === 'icon' }}
       onPress={onPress}
       disabled={isDisabled}
       accessibilityRole="button"
@@ -52,6 +64,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
+    overflow: 'hidden',
   },
   primary: {
     backgroundColor: colors.primary,
@@ -61,13 +74,23 @@ const styles = StyleSheet.create({
     borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainer,
   },
+  tonal: {
+    backgroundColor: colors.surfaceHigh,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   ghost: {
     backgroundColor: 'transparent',
   },
+  danger: {
+    backgroundColor: colors.errorTint,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 180, 171, 0.24)',
+  },
   icon: {
-    width: 48,
-    height: 48,
-    minHeight: 48,
+    width: 44,
+    height: 44,
+    minHeight: 44,
     paddingHorizontal: 0,
     backgroundColor: colors.surfaceHigh,
   },
@@ -80,10 +103,20 @@ const styles = StyleSheet.create({
   secondaryLabel: {
     color: colors.onSurface,
   },
+  tonalLabel: {
+    color: colors.onSurface,
+  },
   ghostLabel: {
     color: colors.primary,
   },
+  dangerLabel: {
+    color: colors.error,
+  },
+  pressed: {
+    opacity: 0.84,
+    transform: [{ scale: 0.985 }],
+  },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.48,
   },
 });

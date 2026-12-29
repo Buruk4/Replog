@@ -33,12 +33,20 @@ const labels = {
   settings: 'Settings',
 };
 
-export function AppShell({ activeTab, onChangeTab, onOpenSettings, children }) {
+export function AppShell({ activeTab, onChangeTab, onOpenSettings, onBack, children }) {
   const scrollRef = useRef(null);
   const scrollOffsetRef = useRef(0);
   const scrollTimerRef = useRef(null);
   const focusedInputRef = useRef(null);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+
+  const showBack = activeTab === 'settings' || activeTab === 'workout';
+  const showSettingsButton = activeTab !== 'settings';
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo?.({ y: 0, animated: false });
+    scrollOffsetRef.current = 0;
+  }, [activeTab]);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
@@ -129,15 +137,31 @@ export function AppShell({ activeTab, onChangeTab, onOpenSettings, children }) {
       >
         <SafeAreaView style={styles.safeArea}>
           <View style={styles.header}>
-            <Text style={styles.title}>{labels[activeTab] || 'Home'}</Text>
-            <Button
-              variant="icon"
-              icon="settings"
-              iconSize={19}
-              onPress={onOpenSettings}
-              accessibilityLabel="Settings"
-              style={styles.iconButton}
-            />
+            <View style={styles.headerLeft}>
+              {showBack ? (
+                <Button
+                  variant="icon"
+                  icon="arrow-back"
+                  iconSize={20}
+                  onPress={onBack || (() => onChangeTab('home'))}
+                  accessibilityLabel="Back to home"
+                  style={styles.iconButton}
+                />
+              ) : null}
+              <Text style={styles.title}>{labels[activeTab] || 'Home'}</Text>
+            </View>
+            {showSettingsButton ? (
+              <Button
+                variant="icon"
+                icon="settings"
+                iconSize={20}
+                onPress={onOpenSettings}
+                accessibilityLabel="Settings"
+                style={styles.iconButton}
+              />
+            ) : (
+              <View style={styles.headerSpacer} />
+            )}
           </View>
 
           <ScrollView
@@ -163,16 +187,20 @@ export function AppShell({ activeTab, onChangeTab, onOpenSettings, children }) {
                 return (
                   <Pressable
                     key={tab.key}
-                    style={styles.tab}
+                    style={({ pressed }) => [styles.tab, pressed && styles.tabPressed]}
+                    android_ripple={{ color: 'rgba(181, 239, 104, 0.14)', borderless: true }}
                     onPress={() => onChangeTab(tab.key)}
-                    accessibilityRole="button"
+                    accessibilityRole="tab"
                     accessibilityLabel={tab.label}
+                    accessibilityState={{ selected: active }}
                   >
-                    <MaterialIcons
-                      name={tab.icon}
-                      size={22}
-                      color={active ? colors.primary : colors.onSurfaceVariant}
-                    />
+                    <View style={[styles.tabIndicator, active && styles.tabIndicatorActive]}>
+                      <MaterialIcons
+                        name={tab.icon}
+                        size={21}
+                        color={active ? colors.primary : colors.onSurfaceVariant}
+                      />
+                    </View>
                     <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{tab.label}</Text>
                   </Pressable>
                 );
@@ -191,8 +219,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   header: {
-    height: 52,
-    paddingHorizontal: spacing.lg,
+    height: 54,
+    paddingHorizontal: spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -200,10 +228,20 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     backgroundColor: colors.surface,
   },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  headerSpacer: {
+    width: 40,
+    height: 40,
+  },
   title: {
     ...typography.headline,
     color: colors.onSurface,
     letterSpacing: -0.2,
+    paddingLeft: spacing.xs,
   },
   iconButton: {
     width: 40,
@@ -245,14 +283,26 @@ const styles = StyleSheet.create({
   tab: {
     flex: 1,
     minWidth: 0,
-    minHeight: 48,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
   },
+  tabPressed: {
+    opacity: 0.78,
+  },
+  tabIndicator: {
+    paddingHorizontal: 14,
+    paddingVertical: 3,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabIndicatorActive: {
+    backgroundColor: colors.primaryTint,
+  },
   tabLabel: {
-    ...typography.label,
-    fontSize: 10,
+    ...typography.labelSmall,
     color: colors.onSurfaceVariant,
     textAlign: 'center',
   },

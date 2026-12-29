@@ -196,7 +196,6 @@ export function ProgressScreen({ onStartWorkout }) {
       <View style={styles.topCluster}>
         <View style={styles.rowBetween}>
           <Text style={styles.heading}>Analytics</Text>
-          <Text style={styles.liveBadge}>Live Local</Text>
         </View>
         <View style={styles.segment}>
           <Pressable
@@ -362,7 +361,6 @@ export function ProgressScreen({ onStartWorkout }) {
           <View style={styles.flex}>
             <View style={styles.rowBetween}>
               <Text style={styles.cardTitle}>{featured ? 'Progress Target' : 'No Target Yet'}</Text>
-              <Text style={styles.darkBadge}>SQLite</Text>
             </View>
             <Text style={styles.subtle}>
               {featured
@@ -379,13 +377,17 @@ export function ProgressScreen({ onStartWorkout }) {
           <Text style={styles.subtle}>Optional targets</Text>
         </View>
         <View style={styles.goalCreateRow}>
-          <TextInput
-            style={styles.goalInput}
-            value={weeklyGoal}
-            onChangeText={setWeeklyGoal}
-            keyboardType="number-pad"
-            placeholderTextColor={colors.outline}
-          />
+          <View style={styles.goalInputWrap}>
+            <TextInput
+              style={styles.goalInput}
+              value={weeklyGoal}
+              onChangeText={setWeeklyGoal}
+              keyboardType="number-pad"
+              placeholderTextColor={colors.outline}
+              accessibilityLabel="Workouts per week"
+            />
+            <Text style={styles.goalUnit}>/ wk</Text>
+          </View>
           <Button
             variant="secondary"
             title="Set weekly goal"
@@ -467,7 +469,16 @@ export function ProgressScreen({ onStartWorkout }) {
             const mode = exercise.tracking_mode || 'weighted';
             const modeInfo = trackingModeStyle[mode] || trackingModeStyle.weighted;
             return (
-              <View key={exercise.id} style={styles.progressRow}>
+              <Pressable
+                key={exercise.id}
+                style={({ pressed }) => [styles.progressRow, pressed && styles.progressRowPressed]}
+                onPress={() => {
+                  setSelectedExerciseId(exercise.id);
+                  setViewMode('exercise');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Inspect ${exercise.name} progress`}
+              >
                 <View style={styles.rowBetween}>
                   <View style={styles.flex}>
                     <Text style={styles.exerciseName}>{exercise.name}</Text>
@@ -483,7 +494,7 @@ export function ProgressScreen({ onStartWorkout }) {
                   />
                 </View>
                 <Text style={styles.subtle}>{formatVolumeLabel(exercise)}</Text>
-              </View>
+              </Pressable>
             );
           })
         )}
@@ -822,6 +833,7 @@ const styles = StyleSheet.create({
   darkBadge: { ...typography.label, fontSize: 10, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radius.sm, backgroundColor: colors.surfaceLowest, textTransform: 'uppercase', overflow: 'hidden' },
   card: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
   progressRow: { gap: spacing.xs, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
+  progressRowPressed: { opacity: 0.78 },
   exerciseName: { ...typography.bodyStrong, color: colors.onSurface },
   bestText: { ...typography.metricSmall, fontSize: 14 },
   sparkWrap: { marginVertical: 2 },
@@ -830,7 +842,19 @@ const styles = StyleSheet.create({
   analysisActionText: { ...typography.label, fontSize: 10, color: colors.secondary },
   logButton: { width: '100%' },
   goalCreateRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  goalInput: { width: 62, minHeight: 44, borderRadius: radius.lg, backgroundColor: colors.surfaceLow, color: colors.onSurface, textAlign: 'center', ...typography.metricSmall },
+  goalInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: spacing.sm,
+    minHeight: 44,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  goalInput: { width: 38, minHeight: 42, color: colors.onSurface, textAlign: 'center', ...typography.metricSmall },
+  goalUnit: { ...typography.labelSmall, color: colors.onSurfaceVariant },
   goalButton: { flex: 1, minHeight: 44, paddingHorizontal: spacing.sm },
   goalRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border },
   completeGoalButton: { width: 44, height: 44, minHeight: 44 },

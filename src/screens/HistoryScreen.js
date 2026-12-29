@@ -3,7 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { Button } from "../components/Button";
+import { SearchBar, StateCard, ToastBanner } from "../components/ScreenPrimitives";
 import {
   colors,
   radius,
@@ -153,6 +156,7 @@ export function HistoryScreen() {
     return (
       <StateCard
         loading={!loadError}
+        error={Boolean(loadError)}
         icon="history"
         title={loadError ? "History unavailable" : "Loading history"}
         body={loadError?.message || "Reading local workout sessions."}
@@ -205,30 +209,13 @@ export function HistoryScreen() {
         <Text style={styles.weekAverage}>{model.weeklyAverage} avg/wk</Text>
       </View>
 
-      <View style={styles.searchBox}>
-        <MaterialIcons name="search" size={16} color={colors.outline} />
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          style={styles.searchInput}
-          placeholder="Search workouts"
-          placeholderTextColor={colors.outline}
-        />
-        {query ? (
-          <Pressable
-            style={styles.searchClear}
-            onPress={() => setQuery("")}
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-          >
-            <MaterialIcons
-              name="close"
-              size={15}
-              color={colors.onSurfaceVariant}
-            />
-          </Pressable>
-        ) : null}
-      </View>
+      <SearchBar
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search workouts"
+      />
+
+      <ToastBanner message={toast} />
 
       {!model.filtered.length ? (
         <StateCard
@@ -262,13 +249,6 @@ export function HistoryScreen() {
           />
         ))
       )}
-
-      {toast ? (
-        <View style={styles.toast}>
-          <MaterialIcons name="check-circle" size={18} color={colors.primary} />
-          <Text style={styles.toastText}>{toast}</Text>
-        </View>
-      ) : null}
 
       <WorkoutAnalysisModal
         visible={Boolean(analysisWorkoutId)}
@@ -318,7 +298,10 @@ export function HistoryScreen() {
         animationType="slide"
         onRequestClose={() => !savingEdits && setEditingSession(null)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
           <View style={[styles.modalSheet, styles.editModalSheet]}>
             <View style={styles.editModalHeader}>
               <View style={styles.flex}>
@@ -422,14 +405,23 @@ export function HistoryScreen() {
             {editError ? (
               <Text style={styles.editError}>{editError}</Text>
             ) : null}
-            <Button
-              title={savingEdits ? "Saving..." : "Save changes"}
-              onPress={handleSaveEdits}
-              disabled={savingEdits}
-              style={styles.doneButton}
-            />
+            <View style={styles.editModalActions}>
+              <Button
+                variant="secondary"
+                title="Cancel"
+                onPress={() => setEditingSession(null)}
+                disabled={savingEdits}
+                style={styles.editActionBtn}
+              />
+              <Button
+                title={savingEdits ? "Saving..." : "Save changes"}
+                onPress={handleSaveEdits}
+                disabled={savingEdits}
+                style={styles.editActionBtn}
+              />
+            </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -623,20 +615,6 @@ function SessionCard({
           })}
         </View>
       ) : null}
-    </View>
-  );
-}
-
-function StateCard({ icon, title, body, loading }) {
-  return (
-    <View style={styles.stateCard}>
-      {loading ? (
-        <ActivityIndicator color={colors.primary} />
-      ) : (
-        <MaterialIcons name={icon} size={24} color={colors.primary} />
-      )}
-      <Text style={styles.cardTitle}>{title}</Text>
-      <Text style={styles.subtle}>{body}</Text>
     </View>
   );
 }
@@ -874,7 +852,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   viewSetsButton: {
-    minHeight: 32,
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
@@ -888,15 +866,16 @@ const styles = StyleSheet.create({
   sessionActionGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    gap: 4,
   },
   analyzeButton: {
-    minHeight: 32,
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     borderRadius: radius.sm,
+    backgroundColor: colors.secondaryTint,
   },
   analyzeText: {
     ...typography.label,
@@ -904,12 +883,13 @@ const styles = StyleSheet.create({
     color: colors.secondary,
   },
   repeatButton: {
-    minHeight: 32,
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     borderRadius: radius.sm,
+    backgroundColor: colors.surfaceHigh,
   },
   repeatText: {
     ...typography.label,
@@ -1045,4 +1025,11 @@ const styles = StyleSheet.create({
   },
   monthButton: { minHeight: 40, paddingHorizontal: spacing.xs },
   doneButton: { width: "100%" },
+  editModalActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  editActionBtn: {
+    flex: 1,
+  },
 });

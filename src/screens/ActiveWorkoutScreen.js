@@ -1,7 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from '../components/Button';
+import { SearchBar, StateCard } from '../components/ScreenPrimitives';
 import { WorkoutAppreciationModal } from '../components/WorkoutAppreciationModal';
 import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
 import { EXERCISE_FILTERS, matchesExerciseMuscleFilter } from '../constants/exerciseFilters';
@@ -483,21 +485,25 @@ export function ActiveWorkoutScreen({ onBack }) {
 
   if (status === 'loading') {
     return (
-      <View style={styles.stateCard}>
-        <ActivityIndicator color={colors.primary} />
-        <Text style={styles.stateText}>Opening active workout</Text>
-      </View>
+      <StateCard
+        loading
+        title="Opening active workout"
+        body="Preparing your local workout session."
+      />
     );
   }
 
   if (status === 'error') {
     return (
-      <View style={styles.stateCard}>
-        <Text style={styles.errorTitle}>Workout unavailable</Text>
-        <Text style={styles.errorBody}>{error?.message || 'Could not open the active workout.'}</Text>
-      </View>
+      <StateCard
+        error
+        title="Workout unavailable"
+        body={error?.message || 'Could not open the active workout.'}
+      />
     );
   }
+
+  const restActive = Boolean(restTargetAt || restPaused || restRemaining > 0);
 
   return (
     <View style={styles.stack}>
@@ -508,7 +514,6 @@ export function ActiveWorkoutScreen({ onBack }) {
             <View style={styles.inline}>
               <View style={styles.liveDot} />
               <Text style={styles.activeLabel}>Active Session</Text>
-              <Text style={styles.syncBadge}>Local SQLite</Text>
             </View>
             <Text style={styles.cardTitle}>Strength Session</Text>
           </View>
@@ -540,12 +545,6 @@ export function ActiveWorkoutScreen({ onBack }) {
             <MaterialIcons name="fitness-center" size={16} color={colors.onSurfaceVariant} />
             <Text style={styles.metricLabel}>{totalVolume}</Text>
           </View>
-          <Button
-            variant="icon"
-            icon="expand-more"
-            onPress={onBack}
-            accessibilityLabel="Back to home"
-          />
         </View>
       </View>
 
@@ -571,13 +570,17 @@ export function ActiveWorkoutScreen({ onBack }) {
         </View>
         <View style={styles.inline}>
           <Button
-            variant="ghost"
-            title={restPaused ? 'Resume' : restTargetAt ? 'Pause' : 'Start'}
+            variant={restActive ? 'ghost' : 'tonal'}
+            title={restPaused ? 'Resume' : restTargetAt ? 'Pause' : `Start ${formatTimer(restSeconds)}`}
             onPress={restPaused ? resumeRestTimer : restTargetAt ? pauseRestTimer : startRestTimer}
             style={styles.restAction}
           />
-          <Button variant="ghost" title="Reset" onPress={resetRestTimer} style={styles.restAction} />
-          <Button variant="ghost" title="Skip" onPress={skipRestTimer} style={styles.restAction} />
+          {restActive ? (
+            <>
+              <Button variant="ghost" title="Reset" onPress={resetRestTimer} style={styles.restAction} />
+              <Button variant="ghost" title="Skip" onPress={skipRestTimer} style={styles.restAction} />
+            </>
+          ) : null}
         </View>
       </View>
 
@@ -653,6 +656,7 @@ function ExercisePicker({
   onSelect,
   onToggleFavorite,
 }) {
+  const insets = useSafeAreaInsets();
   const filteredExercises = exercises.filter((exercise) => {
     const matchesFilter = matchesExerciseMuscleFilter(exercise.muscle_group, filter);
     const lowered = query.trim().toLowerCase();
@@ -662,8 +666,17 @@ function ExercisePicker({
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={styles.modalSheet}>
+      <KeyboardAvoidingView
+        style={styles.modalOverlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close exercise picker"
+        />
+        <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
           <View style={styles.rowBetween}>
             <View>
               <Text style={styles.modalTitle}>Choose Exercise</Text>
@@ -677,21 +690,11 @@ function ExercisePicker({
             />
           </View>
 
-          <View style={styles.searchBox}>
-            <MaterialIcons name="search" size={18} color={colors.outline} />
-            <TextInput
-              style={styles.searchInput}
-              value={query}
-              onChangeText={onQueryChange}
-              placeholder="Search exercises..."
-              placeholderTextColor={colors.outline}
-            />
-            {query ? (
-              <Pressable onPress={() => onQueryChange('')}>
-                <MaterialIcons name="close" size={16} color={colors.onSurfaceVariant} />
-              </Pressable>
-            ) : null}
-          </View>
+          <SearchBar
+            value={query}
+            onChangeText={onQueryChange}
+            placeholder="Search exercises..."
+          />
 
           <ScrollView
             horizontal
@@ -754,7 +757,7 @@ function ExercisePicker({
             </View>
           )}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -835,17 +838,18 @@ function ExerciseCard({
         onSave={(notes) => onSaveNotes(exercise.id, notes)}
       />
 
-      <View style={styles.targetBox}>
-        <MaterialIcons name={mode === 'timed' ? 'timer' : 'bolt'} size={18} color={colors.primary} />
-        <Text style={styles.targetText}>
-          <Text style={styles.targetStrong}>Saved locally. </Text>
-          {mode === 'weighted'
-            ? 'Update weight and reps, then tap check to persist a completed set.'
-            : mode === 'reps'
-              ? 'Update reps, then tap check to persist a completed set.'
-              : 'Start the timer, then finish to save the elapsed time.'}
-        </Text>
-      </View>
+      {!exercise.sets.length ? (
+        <View style={styles.targetBox}>
+          <MaterialIcons name={mode === 'timed' ? 'timer' : 'bolt'} size={17} color={colors.primary} />
+          <Text style={styles.targetText}>
+            {mode === 'weighted'
+              ? 'Add a set, enter weight and reps, then tap check to save.'
+              : mode === 'reps'
+                ? 'Add a set, enter reps, then tap check to save.'
+                : 'Add a set and start the timer to log hold duration.'}
+          </Text>
+        </View>
+      ) : null}
 
       {mode === 'timed' ? (
         <View style={[styles.tableHeader, styles.timedHeader]}>
@@ -902,13 +906,15 @@ function ExerciseCard({
 
       <View style={styles.cardActions}>
         <Button
-          variant="secondary"
+          variant="tonal"
           title="Add set"
           icon="add"
           onPress={() => onAddSet(exercise.id)}
           style={styles.addSetButton}
         />
-        <Text style={styles.persistedText}>Workout exercise #{exercise.id}</Text>
+        <Text style={styles.persistedText}>
+          {exercise.sets.filter((set) => set.completed).length}/{exercise.sets.length} sets done
+        </Text>
       </View>
     </View>
   );
@@ -936,6 +942,7 @@ function ExerciseNotes({ notes, onSave }) {
 function SetRow({ set, mode, onSave, onToggle, onDelete, onDuplicate, saving, compact }) {
   const [weight, setWeight] = useState(formatWeight(set.weight_kg));
   const [reps, setReps] = useState(String(set.reps || 0));
+  const [focusedField, setFocusedField] = useState(null);
 
   useEffect(() => {
     setWeight(formatWeight(set.weight_kg));
@@ -951,21 +958,33 @@ function SetRow({ set, mode, onSave, onToggle, onDelete, onDuplicate, saving, co
           <Text style={[styles.setNumberText, set.completed && styles.setNumberTextDone]}>{set.set_number}</Text>
         </View>
       </View>
-      <Text style={[styles.previousText, compact ? styles.prevColumnCompact : styles.prevColumn]}>-</Text>
+      <Text style={[styles.previousText, compact ? styles.prevColumnCompact : styles.prevColumn]}>—</Text>
       {mode !== 'reps' && (
         <TextInput
-          style={[styles.input, compact ? styles.inputColumnCompact : styles.inputColumn]}
+          style={[
+            styles.input,
+            compact ? styles.inputColumnCompact : styles.inputColumn,
+            focusedField === 'weight' && styles.inputFocused,
+          ]}
           value={weight}
           onChangeText={setWeight}
+          onFocus={() => setFocusedField('weight')}
+          onBlur={() => setFocusedField(null)}
           onEndEditing={() => onSave(set.id, values)}
           keyboardType="decimal-pad"
           placeholderTextColor={colors.outline}
         />
       )}
       <TextInput
-        style={[styles.input, compact ? styles.repsColumnCompact : styles.repsColumn]}
+        style={[
+          styles.input,
+          compact ? styles.repsColumnCompact : styles.repsColumn,
+          focusedField === 'reps' && styles.inputFocused,
+        ]}
         value={reps}
         onChangeText={setReps}
+        onFocus={() => setFocusedField('reps')}
+        onBlur={() => setFocusedField(null)}
         onEndEditing={() => onSave(set.id, values)}
         keyboardType="number-pad"
         placeholderTextColor={colors.outline}
@@ -1548,9 +1567,15 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: radius.sm,
     backgroundColor: colors.surfaceHigh,
+    borderWidth: 1,
+    borderColor: colors.border,
     color: colors.onSurface,
     textAlign: 'center',
     ...typography.metricSmall,
+  },
+  inputFocused: {
+    borderColor: colors.primary,
+    borderWidth: 1.5,
   },
   checkButton: {
     width: 44,

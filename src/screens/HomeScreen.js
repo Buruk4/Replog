@@ -67,19 +67,14 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
 
   return (
     <View style={styles.stack}>
-      <View style={styles.statusRow}>
-        <View style={styles.localBadge}>
-          <View style={styles.pulseDot} />
-          <Text style={styles.localBadgeText}>
-            {summaryError ? 'Local data unavailable' : summary ? 'Local SQLite Ready' : 'Loading local data'}
-          </Text>
-        </View>
-      </View>
       {summaryError ? (
-        <Text style={styles.errorText}>Could not load workout summary: {summaryError.message}</Text>
+        <View style={styles.errorBanner}>
+          <MaterialIcons name="error-outline" size={16} color={colors.error} />
+          <Text style={styles.errorText}>Could not load workout summary: {summaryError.message}</Text>
+        </View>
       ) : null}
 
-      <View>
+      <View style={styles.heroHeader}>
         <Text style={styles.kicker}>{todayLabel}</Text>
         <Text style={styles.heading}>Ready to train?</Text>
       </View>
@@ -123,22 +118,33 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
           </View>
         </View>
         <View style={styles.weekGrid}>
-          {weekly.days.map((item, index) => (
-            <View key={`${item.key}-${index}`} style={[styles.dayCell, item.state === 'today' && styles.dayToday]}>
-              <Text style={[styles.dayLabel, item.state === 'today' && styles.dayLabelActive]}>{item.label}</Text>
-              <View
-                style={[
-                  styles.dayMark,
-                  item.state === 'done' && styles.dayMarkDone,
-                  item.state === 'missed' && styles.dayMarkMissed,
-                ]}
-              >
-                <Text style={[styles.dayMarkText, item.state === 'done' && styles.dayMarkTextDone]}>
-                  {item.state === 'done' ? 'OK' : item.state === 'today' ? 'TOD' : item.state === 'target' ? 'T' : '-'}
-                </Text>
+          {weekly.days.map((item, index) => {
+            const isDone = item.state === 'done';
+            const isToday = item.state === 'today';
+            const isMissed = item.state === 'missed';
+
+            return (
+              <View key={`${item.key}-${index}`} style={[styles.dayCell, isToday && styles.dayToday]}>
+                <Text style={[styles.dayLabel, isToday && styles.dayLabelActive]}>{item.label}</Text>
+                <View
+                  style={[
+                    styles.dayMark,
+                    isDone && styles.dayMarkDone,
+                    isToday && !isDone && styles.dayMarkToday,
+                    isMissed && styles.dayMarkMissed,
+                  ]}
+                >
+                  {isDone ? (
+                    <MaterialIcons name="check" size={15} color={colors.onPrimary} />
+                  ) : isToday ? (
+                    <View style={styles.todayDot} />
+                  ) : (
+                    <View style={styles.idleDot} />
+                  )}
+                </View>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </View>
       </View>
 
@@ -165,14 +171,6 @@ export function HomeScreen({ onStartWorkout, onOpenHistory }) {
           <Metric label="Exercises" value={String(lastSession.exercise_count || 0)} />
           <Metric label="Total Sets" value={String(lastSession.set_count || 0)} />
           <Metric label="Volume" value={`${formatWeight(lastSession.volume_kg)}kg`} />
-        </View>
-        <View style={styles.prBox}>
-          <Text style={styles.prBadge}>LOG</Text>
-          <View style={styles.flex}>
-            <Text style={styles.bodyStrong}>Saved Workout</Text>
-            <Text style={styles.primaryNote}>Completed sets are available for history and progress.</Text>
-          </View>
-          <Text style={styles.metricLabelMuted}>{formatWeight(lastSession.volume_kg)} kg</Text>
         </View>
       </View>
       ) : null}
@@ -246,33 +244,20 @@ const styles = StyleSheet.create({
   stack: {
     gap: spacing.lg,
   },
-  statusRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
+  heroHeader: {
+    paddingTop: spacing.xs,
   },
-  localBadge: {
+  errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: colors.surfaceHigh,
-  },
-  pulseDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 7,
-    backgroundColor: colors.primary,
-  },
-  localBadgeText: {
-    ...typography.label,
-    color: colors.onSurfaceVariant,
+    padding: spacing.sm,
+    borderRadius: radius.lg,
+    backgroundColor: colors.errorTint,
   },
   kicker: {
-    ...typography.label,
+    ...typography.kicker,
     color: colors.onSurfaceVariant,
-    textTransform: 'uppercase',
   },
   heading: {
     ...typography.headlineLarge,
@@ -284,22 +269,22 @@ const styles = StyleSheet.create({
     borderRadius: radius.xl,
     backgroundColor: colors.surfaceHigh,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.borderStrong,
     gap: spacing.sm,
   },
-  resumeHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  resumeHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
   activeLabel: {
-    ...typography.label,
+    ...typography.kicker,
     color: colors.primary,
-    textTransform: 'uppercase',
   },
   elapsed: {
     ...typography.label,
     color: colors.onSurfaceVariant,
     backgroundColor: colors.surfaceContainer,
     paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: radius.md,
+    overflow: 'hidden',
   },
   cardTitle: {
     ...typography.headline,
@@ -310,18 +295,7 @@ const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
   },
   fullButton: { width: '100%' },
-  bodyStrong: {
-    ...typography.bodyStrong,
-    color: colors.onSurface,
-  },
-  primaryNote: {
-    ...typography.label,
-    color: colors.primary,
-  },
-  errorText: { ...typography.caption, color: colors.error },
-  flex: {
-    flex: 1,
-  },
+  errorText: { ...typography.caption, color: colors.error, flex: 1 },
   card: {
     padding: spacing.md,
     borderRadius: radius.xl,
@@ -367,19 +341,21 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceLow,
   },
   dayToday: {
-    backgroundColor: colors.surfaceBright,
+    backgroundColor: colors.surfaceHigh,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
   },
   dayLabel: {
-    ...typography.label,
+    ...typography.labelSmall,
     color: colors.onSurfaceVariant,
   },
   dayLabelActive: {
     color: colors.primary,
   },
   dayMark: {
-    width: 28,
-    height: 24,
-    borderRadius: radius.sm,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceContainer,
@@ -387,22 +363,31 @@ const styles = StyleSheet.create({
   dayMarkDone: {
     backgroundColor: colors.primary,
   },
+  dayMarkToday: {
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    backgroundColor: colors.primaryTint,
+  },
   dayMarkMissed: {
-    opacity: 0.55,
+    opacity: 0.45,
   },
-  dayMarkText: {
-    ...typography.label,
-    color: colors.outline,
-    fontSize: 10,
+  todayDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary,
   },
-  dayMarkTextDone: {
-    color: colors.onPrimary,
+  idleDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: colors.outlineVariant,
   },
   linkText: {
     ...typography.label,
     color: colors.primary,
   },
-  historyButton: { minHeight: 44, paddingHorizontal: spacing.xs },
+  historyButton: { minHeight: 40, paddingHorizontal: spacing.xs },
   statsGrid: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -411,28 +396,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceLow,
   },
   metricLabelMuted: {
-    ...typography.label,
+    ...typography.labelSmall,
     color: colors.outline,
     textTransform: 'uppercase',
   },
   metricValue: {
     ...typography.metric,
+    fontSize: 22,
+    lineHeight: 28,
     color: colors.onSurface,
-  },
-  prBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceHigh,
-  },
-  prBadge: {
-    ...typography.label,
-    color: colors.onPrimary,
-    backgroundColor: colors.primary,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: radius.sm,
+    marginTop: 2,
   },
 });

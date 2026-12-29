@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Button } from '../components/Button';
 import { OverflowMenu } from '../components/OverflowMenu';
+import { SearchBar, StateCard, ToastBanner } from '../components/ScreenPrimitives';
 import { colors, radius, spacing, trackingModeStyle, typography } from '../constants/theme';
 import { EXERCISE_TRACKING_MODES } from '../db/database';
 import {
@@ -89,12 +90,14 @@ export function ExerciseLibraryScreen() {
         name: customName,
         muscleGroup: customMuscle,
         equipment: customEquipment,
+        trackingMode: customTrackingMode,
       });
       await addExerciseToActiveWorkout(exercise.id);
       await refreshExercises();
       setCustomName('');
       setCustomMuscle('');
       setCustomEquipment('');
+      setCustomTrackingMode('weighted');
       setCustomOpen(false);
       setToast(`Created and added ${exercise.name}`);
       setTimeout(() => setToast(''), 1800);
@@ -172,12 +175,13 @@ export function ExerciseLibraryScreen() {
 
   if (!exercises) {
     return (
-      <View style={styles.stateCard}>
-        {loadError ? null : <ActivityIndicator color={colors.primary} />}
-        <Text style={loadError ? styles.errorText : styles.subtle}>
-          {loadError ? `Exercise library unavailable: ${loadError.message}` : 'Loading exercise library'}
-        </Text>
-      </View>
+      <StateCard
+        loading={!loadError}
+        error={Boolean(loadError)}
+        icon="fitness-center"
+        title={loadError ? 'Exercise library unavailable' : 'Loading exercise library'}
+        body={loadError ? loadError.message : 'Reading available exercises.'}
+      />
     );
   }
 
@@ -185,23 +189,13 @@ export function ExerciseLibraryScreen() {
     <View style={styles.stack}>
       <View style={styles.controlCluster}>
         <View style={styles.searchRow}>
-          <View style={styles.searchBox}>
-            <MaterialIcons name="search" size={17} color={colors.outline} />
-            <TextInput
-              style={styles.searchInput}
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Search exercises"
-              placeholderTextColor={colors.outline}
-            />
-            {query ? (
-              <Pressable style={styles.searchClear} onPress={() => setQuery('')} accessibilityRole="button" accessibilityLabel="Clear search">
-                <MaterialIcons name="close" size={15} color={colors.onSurfaceVariant} />
-              </Pressable>
-            ) : null}
-          </View>
+          <SearchBar
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search exercises"
+          />
           <Button
-            variant="secondary"
+            variant="tonal"
             title="Custom"
             icon="add"
             iconSize={16}
@@ -278,12 +272,14 @@ export function ExerciseLibraryScreen() {
         </ScrollView>
       </View>
 
+      <ToastBanner message={toast} />
+
       {!groups.length ? (
-        <View style={styles.stateCard}>
-          <MaterialIcons name="search-off" size={22} color={colors.primary} />
-          <Text style={styles.emptyTitle}>No matching exercises</Text>
-          <Text style={styles.subtle}>Try a different muscle filter or search term.</Text>
-        </View>
+        <StateCard
+          icon="search-off"
+          title="No matching exercises"
+          body="Try a different muscle filter or search term."
+        />
       ) : (
         groups.map((group) => (
           <View key={group.name} style={styles.group}>
@@ -308,13 +304,6 @@ export function ExerciseLibraryScreen() {
           </View>
         ))
       )}
-
-      {toast ? (
-        <View style={styles.toast}>
-          <MaterialIcons name="check-circle" size={17} color={colors.primary} />
-          <Text style={styles.toastText}>{toast}</Text>
-        </View>
-      ) : null}
 
       <Modal visible={customOpen} transparent animationType="slide" onRequestClose={() => setCustomOpen(false)}>
         <KeyboardAvoidingView
@@ -603,12 +592,10 @@ const styles = StyleSheet.create({
   },
   searchClear: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   customButton: {
-    minHeight: 42,
-    height: 42,
-    paddingHorizontal: 10,
-    borderRadius: radius.md,
-    borderColor: colors.border,
-    backgroundColor: colors.surfaceLow,
+    minHeight: 44,
+    height: 44,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
     gap: 4,
   },
   customButtonText: { ...typography.label, fontSize: 12, color: colors.onSurface },
@@ -685,8 +672,15 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     maxWidth: 84,
   },
-  addButton: { width: 34, height: 38, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
-  moreButton: { width: 30, height: 38, backgroundColor: 'transparent', borderRadius: radius.md },
+  addButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceHigh,
+  },
+  moreButton: { width: 36, height: 40, backgroundColor: 'transparent', borderRadius: radius.md },
   cardTitle: { ...typography.title, color: colors.onSurface },
   emptyTitle: { ...typography.bodyStrong, color: colors.onSurface },
   stateCard: {

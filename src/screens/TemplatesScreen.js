@@ -1,7 +1,7 @@
-import { MaterialIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Button } from '../components/Button';
+import { StateCard, ToastBanner } from '../components/ScreenPrimitives';
 import { colors, radius, spacing, typography } from '../constants/theme';
 import { deleteWorkoutTemplate, listWorkoutTemplates, startWorkoutFromTemplate } from '../services/workoutService';
 
@@ -9,6 +9,7 @@ export function TemplatesScreen({ onStartWorkout }) {
   const [templates, setTemplates] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [toast, setToast] = useState('');
+  const [toastTone, setToastTone] = useState('info');
 
   useEffect(() => {
     let mounted = true;
@@ -24,13 +25,18 @@ export function TemplatesScreen({ onStartWorkout }) {
     setTemplates(await listWorkoutTemplates());
   }
 
+  function showToast(message, tone = 'info', duration = 2200) {
+    setToast(message);
+    setToastTone(tone);
+    setTimeout(() => setToast(''), duration);
+  }
+
   async function handleStart(template) {
     try {
       await startWorkoutFromTemplate(template.id);
       onStartWorkout();
     } catch (error) {
-      setToast(error.message);
-      setTimeout(() => setToast(''), 2600);
+      showToast(error.message, 'error', 2600);
     }
   }
 
@@ -47,11 +53,9 @@ export function TemplatesScreen({ onStartWorkout }) {
             try {
               await deleteWorkoutTemplate(template.id);
               await refreshTemplates();
-              setToast('Template deleted');
-              setTimeout(() => setToast(''), 2000);
+              showToast('Template deleted', 'success');
             } catch (error) {
-              setToast(error.message);
-              setTimeout(() => setToast(''), 2400);
+              showToast(error.message, 'error', 2600);
             }
           },
         },
@@ -61,12 +65,13 @@ export function TemplatesScreen({ onStartWorkout }) {
 
   if (!templates) {
     return (
-      <View style={styles.stateCard}>
-        {loadError ? null : <ActivityIndicator color={colors.primary} />}
-        <Text style={loadError ? styles.errorText : styles.subtle}>
-          {loadError ? `Templates unavailable: ${loadError.message}` : 'Loading templates'}
-        </Text>
-      </View>
+      <StateCard
+        loading={!loadError}
+        error={Boolean(loadError)}
+        icon="assignment"
+        title={loadError ? 'Templates unavailable' : 'Loading templates'}
+        body={loadError ? loadError.message : 'Reading saved workout templates.'}
+      />
     );
   }
 
@@ -77,46 +82,52 @@ export function TemplatesScreen({ onStartWorkout }) {
         <Text style={styles.heading}>Workout Templates</Text>
       </View>
 
+      <ToastBanner message={toast} tone={toastTone} />
+
       {!templates.length ? (
-        <View style={styles.stateCard}>
-          <MaterialIcons name="assignment" size={24} color={colors.primary} />
-          <Text style={styles.cardTitle}>No templates yet</Text>
-          <Text style={styles.subtle}>Open History after finishing a workout and save it as a reusable template.</Text>
-        </View>
+        <StateCard
+          icon="assignment"
+          title="No templates yet"
+          body="Open History after finishing a workout and save it as a reusable template."
+        />
       ) : (
         templates.map((template) => (
           <View key={template.id} style={styles.card}>
             <View style={styles.rowBetween}>
               <View style={styles.flex}>
                 <Text style={styles.cardTitle}>{template.name}</Text>
-                <Text style={styles.subtle}>{template.exercise_count || 0} exercises planned</Text>
+                <Text style={styles.subtle}>
+                  {template.exercise_count || 0}{' '}
+                  {template.exercise_count === 1 ? 'exercise' : 'exercises'} planned
+                </Text>
               </View>
-              <Text style={styles.badge}>LOCAL</Text>
             </View>
 
             <View style={styles.exerciseList}>
               {template.exercises.slice(0, 5).map((exercise) => (
                 <View key={exercise.id} style={styles.exerciseRow}>
-                  <Text style={styles.exerciseName}>{exercise.name}</Text>
+                  <Text style={styles.exerciseName} numberOfLines={1}>{exercise.name}</Text>
                   <Text style={styles.subtle}>
-                    {exercise.planned_sets} sets{exercise.target_reps ? ` x ${exercise.target_reps}` : ''}
+                    {exercise.planned_sets} sets{exercise.target_reps ? ` × ${exercise.target_reps}` : ''}
                   </Text>
                 </View>
               ))}
+              {template.exercises.length > 5 ? (
+                <Text style={styles.moreText}>+{template.exercises.length - 5} more</Text>
+              ) : null}
             </View>
 
             <View style={styles.actions}>
               <Button
-                variant="secondary"
-                title="Start"
+                variant="primary"
+                title="Start workout"
                 icon="play-arrow"
                 onPress={() => handleStart(template)}
                 style={styles.startButton}
               />
               <Button
-                variant="icon"
+                variant="danger"
                 icon="delete-outline"
-                iconColor={colors.error}
                 onPress={() => handleDelete(template)}
                 accessibilityLabel={`Delete ${template.name}`}
                 style={styles.deleteButton}
@@ -125,35 +136,36 @@ export function TemplatesScreen({ onStartWorkout }) {
           </View>
         ))
       )}
-
-      {toast ? (
-        <View style={styles.toast}>
-          <MaterialIcons name="info" size={18} color={colors.primary} />
-          <Text style={styles.toastText}>{toast}</Text>
-        </View>
-      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   stack: { gap: spacing.lg },
-  kicker: { ...typography.label, color: colors.onSurfaceVariant, textTransform: 'uppercase' },
+  kicker: { ...typography.kicker, color: colors.onSurfaceVariant },
   heading: { ...typography.headlineLarge, color: colors.onSurface, marginTop: 4 },
-  stateCard: { alignItems: 'center', gap: spacing.sm, padding: spacing.xl, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer },
-  card: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: spacing.md },
+  card: {
+    padding: spacing.md,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surfaceContainer,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing.md,
+  },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   flex: { flex: 1 },
   cardTitle: { ...typography.title, color: colors.onSurface },
   subtle: { ...typography.caption, color: colors.onSurfaceVariant },
-  badge: { ...typography.label, color: colors.primary, paddingHorizontal: spacing.sm, paddingVertical: 4, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh },
-  exerciseList: { gap: spacing.sm },
-  exerciseRow: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  exerciseList: {
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceLow,
+  },
+  exerciseRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.md },
   exerciseName: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
+  moreText: { ...typography.labelSmall, color: colors.outline },
   actions: { flexDirection: 'row', gap: spacing.sm },
   startButton: { flex: 1 },
-  deleteButton: { backgroundColor: 'rgba(255, 180, 171, 0.08)' },
-  toast: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, padding: spacing.md, borderRadius: radius.lg, backgroundColor: colors.surfaceBright },
-  toastText: { ...typography.bodyStrong, color: colors.onSurface, flex: 1 },
-  errorText: { ...typography.caption, color: colors.error, textAlign: 'center' },
+  deleteButton: { width: 48, minHeight: 48, paddingHorizontal: 0 },
 });

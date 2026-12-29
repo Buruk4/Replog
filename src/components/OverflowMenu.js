@@ -38,7 +38,8 @@ export function OverflowMenu({ options, accessibilityLabel = 'More options', sty
     <>
       <Pressable
         ref={triggerRef}
-        style={[styles.trigger, style]}
+        style={({ pressed }) => [styles.trigger, pressed && !isDisabled && styles.triggerPressed, style]}
+        android_ripple={isDisabled ? undefined : { color: 'rgba(232, 237, 243, 0.12)', borderless: true }}
         onPress={openMenu}
         disabled={isDisabled}
         accessibilityRole="button"
@@ -98,6 +99,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surfaceHigh,
+  },
+  triggerPressed: {
+    opacity: 0.78,
   },
   overlay: { flex: 1 },
   menu: {
