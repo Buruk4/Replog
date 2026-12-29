@@ -8,7 +8,6 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Button } from './Button';
@@ -21,11 +20,9 @@ import {
   updateMotivationPreferences,
 } from '../services/motivationService';
 import {
-  MOTIVATION_TIME_SLOTS,
   formatTimeLabel,
   getCategoryLabel,
   getMotivationScheduleInfo,
-  normalizeTimeString,
 } from '../services/motivationPlanner';
 import {
   MOTIVATION_SCHEDULE_HORIZON_DAYS,
@@ -35,15 +32,12 @@ import {
   waitForMotivationNotificationSync,
 } from '../services/notificationService';
 
-const FREQUENCY_OPTIONS = [1, 2, 3];
-
 export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
   const [prefs, setPrefs] = useState(null);
   const [permission, setPermission] = useState(null);
   const [scheduledCount, setScheduledCount] = useState(0);
   const [history, setHistory] = useState([]);
   const [historyCount, setHistoryCount] = useState(0);
-  const [timeDrafts, setTimeDrafts] = useState({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -78,7 +72,6 @@ export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
           return;
         }
         setPrefs(nextPrefs);
-        setTimeDrafts(createTimeDrafts(nextPrefs));
         setPermission(nextStatus.permission);
         setScheduledCount(nextStatus.scheduledCount);
         setHistory(nextHistory);
@@ -169,40 +162,6 @@ export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
 
   async function handleToggle(field, value, options = {}) {
     await persistChanges({ [field]: value }, options);
-  }
-
-  async function handleFrequencyChange(value) {
-    await persistChanges({ dailyFrequency: value });
-  }
-
-  function handleTimeDraftChange(field, value) {
-    setTimeDrafts((current) => ({ ...current, [field]: value }));
-  }
-
-  async function handleTimeCommit(field) {
-    if (!prefs || saving) {
-      return;
-    }
-
-    const raw = timeDrafts[field] ?? prefs[field];
-    const normalized = normalizeTimeString(raw);
-    if (!normalized) {
-      setTimeDrafts((current) => ({ ...current, [field]: prefs[field] }));
-      setStatus('Use 24-hour time in HH:MM format, for example 07:00.');
-      setStatusTone('error');
-      return;
-    }
-
-    if (normalized === prefs[field]) {
-      setTimeDrafts((current) => ({ ...current, [field]: normalized }));
-      return;
-    }
-
-    const saved = await persistChanges({ [field]: normalized });
-    setTimeDrafts((current) => ({
-      ...current,
-      [field]: saved ? saved[field] : prefs[field],
-    }));
   }
 
   async function handlePermissionAction() {
@@ -320,7 +279,8 @@ export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
             <View style={styles.flex}>
               <Text style={styles.cardTitle}>Daily Motivation</Text>
               <Text style={styles.subtle}>
-                Gentle local reminders to make time for yourself. No account or internet needed.
+                Gentle local reminders to make time for yourself. When enabled, RepLog picks a few
+                supportive times each day. No account or internet needed.
               </Text>
             </View>
           </View>
@@ -330,155 +290,6 @@ export function MotivationSettingsSection({ refreshKey = 0 } = {}) {
             disabled={saving}
             label="Daily motivational notifications"
           />
-        </View>
-
-        <View style={styles.divider} />
-
-        <View style={styles.block}>
-          <Text style={styles.blockLabel}>Daily frequency</Text>
-          <View style={styles.segment}>
-            {FREQUENCY_OPTIONS.map((option) => {
-              const active = prefs.dailyFrequency === option;
-              return (
-                <Pressable
-                  key={option}
-                  style={[
-                    styles.segmentButton,
-                    active && styles.segmentButtonActive,
-                    saving && styles.disabled,
-                  ]}
-                  onPress={() => handleFrequencyChange(option)}
-                  disabled={saving}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active, disabled: saving }}
-                  accessibilityLabel={`${option} ${option === 1 ? 'notification' : 'notifications'} per day`}
-                >
-                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                    {option} / day
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={styles.subtle}>
-            RepLog schedules up to {prefs.dailyFrequency} reminder
-            {prefs.dailyFrequency === 1 ? '' : 's'} per day from your enabled time slots.
-          </Text>
-        </View>
-
-        <View style={styles.divider} />
-
-        <View style={styles.block}>
-          <Text style={styles.blockLabel}>Notification times</Text>
-          <Text style={styles.subtle}>
-            Use 24-hour time (HH:MM). Turn a slot off or edit any time.
-          </Text>
-          <View style={styles.slotList}>
-            {MOTIVATION_TIME_SLOTS.map((slot) => {
-              const enabled = prefs[slot.enabledField];
-              return (
-                <View key={slot.key} style={styles.slotRow}>
-                  <Pressable
-                    style={styles.slotToggleArea}
-                    onPress={() => handleToggle(slot.enabledField, !enabled)}
-                    disabled={saving}
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: enabled, disabled: saving }}
-                    accessibilityLabel={`${slot.label} notification`}
-                  >
-                    <View style={[styles.checkBox, enabled && styles.checkBoxActive]}>
-                      {enabled ? (
-                        <MaterialIcons name="check" size={14} color={colors.onPrimary} />
-                      ) : null}
-                    </View>
-                    <View style={styles.flex}>
-                      <Text style={styles.slotLabel}>{slot.label}</Text>
-                      <Text style={styles.subtle}>
-                        {enabled ? formatTimeLabel(prefs[slot.timeField]) : 'Off'}
-                      </Text>
-                    </View>
-                  </Pressable>
-                  <TextInput
-                    style={styles.timeInput}
-                    value={timeDrafts[slot.timeField] ?? prefs[slot.timeField]}
-                    onChangeText={(value) => handleTimeDraftChange(slot.timeField, value)}
-                    onEndEditing={() => handleTimeCommit(slot.timeField)}
-                    editable={!saving}
-                    maxLength={5}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="default"
-                    placeholder="07:00"
-                    placeholderTextColor={colors.outline}
-                    accessibilityLabel={`${slot.label} reminder time in 24-hour HH:MM`}
-                  />
-                </View>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.divider} />
-
-        <View style={styles.block}>
-          <View style={styles.rowBetween}>
-            <View style={styles.inlineStart}>
-              <View style={styles.smallIcon}>
-                <MaterialIcons name="bedtime" size={17} color={colors.secondary} />
-              </View>
-              <View style={styles.flex}>
-                <Text style={styles.rowTitle}>Quiet hours</Text>
-                <Text style={styles.subtle}>
-                  Skip reminders during this window. Overnight ranges are supported.
-                </Text>
-              </View>
-            </View>
-            <ToggleSwitch
-              value={prefs.quietHoursEnabled}
-              onPress={() =>
-                handleToggle('quietHoursEnabled', !prefs.quietHoursEnabled)
-              }
-              disabled={saving}
-              label="Quiet hours"
-            />
-          </View>
-          {prefs.quietHoursEnabled ? (
-            <View style={styles.quietRow}>
-              <View style={styles.quietField}>
-                <Text style={styles.subtle}>Start</Text>
-                <TextInput
-                  style={styles.timeInputWide}
-                  value={timeDrafts.quietHoursStart ?? prefs.quietHoursStart}
-                  onChangeText={(value) => handleTimeDraftChange('quietHoursStart', value)}
-                  onEndEditing={() => handleTimeCommit('quietHoursStart')}
-                  editable={!saving}
-                  maxLength={5}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  placeholder="22:00"
-                  placeholderTextColor={colors.outline}
-                  accessibilityLabel="Quiet hours start time in 24-hour HH:MM"
-                />
-              </View>
-              <MaterialIcons name="arrow-forward" size={18} color={colors.outline} />
-              <View style={styles.quietField}>
-                <Text style={styles.subtle}>End</Text>
-                <TextInput
-                  style={styles.timeInputWide}
-                  value={timeDrafts.quietHoursEnd ?? prefs.quietHoursEnd}
-                  onChangeText={(value) => handleTimeDraftChange('quietHoursEnd', value)}
-                  onEndEditing={() => handleTimeCommit('quietHoursEnd')}
-                  editable={!saving}
-                  maxLength={5}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  placeholder="07:00"
-                  placeholderTextColor={colors.outline}
-                  accessibilityLabel="Quiet hours end time in 24-hour HH:MM"
-                />
-              </View>
-            </View>
-          ) : null}
         </View>
 
         <View style={styles.previewBox}>
@@ -688,16 +499,6 @@ function ToggleSwitch({ value, onPress, disabled, label }) {
   );
 }
 
-function createTimeDrafts(preferences) {
-  return {
-    morningTime: preferences.morningTime,
-    afternoonTime: preferences.afternoonTime,
-    eveningTime: preferences.eveningTime,
-    quietHoursStart: preferences.quietHoursStart,
-    quietHoursEnd: preferences.quietHoursEnd,
-  };
-}
-
 function describeSyncStatus(preferences, syncStatus) {
   if (!preferences.enabled || syncStatus.status === 'disabled') {
     return {
@@ -837,86 +638,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.surfaceLow,
   },
-  divider: { height: 1, backgroundColor: colors.border },
-  block: { gap: spacing.sm },
   blockLabel: { ...typography.label, color: colors.onSurface, textTransform: 'uppercase' },
-  segment: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceLow,
-  },
-  segmentButton: {
-    flex: 1,
-    minHeight: 44,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentButtonActive: { backgroundColor: colors.primary },
-  segmentText: { ...typography.label, color: colors.onSurfaceVariant },
-  segmentTextActive: { color: colors.onPrimary },
-  slotList: { gap: spacing.sm },
-  slotRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    padding: spacing.sm,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceLow,
-  },
-  slotToggleArea: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: 44,
-  },
-  checkBox: {
-    width: 24,
-    height: 24,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceHigh,
-  },
-  checkBoxActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
-  },
-  slotLabel: { ...typography.label, color: colors.onSurface },
-  timeInput: {
-    width: 74,
-    minHeight: 42,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    backgroundColor: colors.surfaceHigh,
-    color: colors.onSurface,
-    textAlign: 'center',
-    ...typography.label,
-  },
-  timeInputWide: {
-    width: 92,
-    minHeight: 42,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.sm,
-    backgroundColor: colors.surfaceHigh,
-    color: colors.onSurface,
-    textAlign: 'center',
-    ...typography.label,
-  },
-  quietRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surfaceLow,
-  },
-  quietField: { flex: 1, gap: 4 },
   previewBox: {
     padding: spacing.md,
     borderRadius: radius.lg,

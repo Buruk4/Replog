@@ -27,7 +27,8 @@
 - **Motivation & encouragement**
   - Curated library of 56 messages across 7 categories: Discipline, Consistency, Mental well-being, Appreciation, Confidence, Recovery, and Encouragement.
   - Post-workout appreciation modal shown once after a workout is saved, with available session stats.
-  - Optional local motivational notifications with configurable times, frequency (1–3 per day), quiet hours, and Android notification channel.
+  - Optional local motivational notifications with app-managed reminder times, frequency, and Android notification channel.
+  - Users simply turn daily motivation on or off; RepLog chooses when to send reminders.
   - Skips reminders on days with a saved workout and avoids repeating recent messages.
   - All preferences and message history are stored locally in SQLite.
 
@@ -36,7 +37,7 @@
   - Export and import JSON backups for training data, templates, goals, and core preferences.
 
 - **Customizable settings**
-  - kg/lb display preference, default rest interval, workout appreciation toggle, and notification preferences.
+  - kg/lb display preference, default rest interval, daily motivation toggle, workout appreciation toggle, and notification permission controls.
 
 ## Tech Stack
 
@@ -103,11 +104,10 @@ After installing the new build:
 
 1. Open **Settings → Motivation & Notifications** and enable daily motivation, allowing notification permission when prompted.
 2. Confirm the schedule preview, active reminder count, and recent history appear.
-3. Set an enabled time slot 1–2 minutes ahead, save/refresh the schedule, background the app, and wait for the reminder.
-4. Toggle frequency (1–3 per day), individual slots, and quiet hours to verify rescheduling without duplicates.
-5. Save a workout and confirm the appreciation modal appears once and uses the saved session stats.
-6. Save a workout earlier in the day and confirm that day's remaining reminders are skipped.
-7. Revoke notification permission in system settings and confirm the app stays usable and shows permission guidance.
+3. Confirm reminders are scheduled automatically by the app; refresh the schedule and background the app to verify delivery.
+4. Save a workout and confirm the appreciation modal appears once and uses the saved session stats.
+5. Save a workout earlier in the day and confirm that day's remaining reminders are skipped.
+6. Revoke notification permission in system settings and confirm the app stays usable and shows permission guidance.
 
 ## Project Structure
 
@@ -159,9 +159,10 @@ src/
 
 ## Motivation & Notifications Behavior
 
-- Defaults: daily motivation enabled, 7:00 AM / 2:00 PM / 5:30 PM, 3 notifications per day, workout appreciation enabled, quiet hours disabled by default (22:00–07:00 if enabled).
+- Defaults: daily motivation enabled, 7:00 AM / 2:00 PM / 5:30 PM, up to 3 notifications per day, workout appreciation enabled, quiet hours disabled (22:00–07:00 window available internally).
+- Reminder timing and frequency are managed by the app; users only need to enable or disable daily motivation (and workout appreciation).
 - Up to 14 days of reminders are scheduled ahead using local DATE triggers, with pending history reused across resyncs.
-- Scheduling respects frequency, enabled slots, quiet hours, saved workouts for the day, and duplicate prevention.
+- Scheduling respects the app-chosen times, saved workouts for the day, and duplicate prevention.
 - Settings changes, backup imports, successful workout saves, app startup, and foreground resume trigger rescheduling.
 - Reminder delivery is handled by the device OS and is **best-effort**; exact timing is not guaranteed.
 - If the app is not opened for more than 14 days, reminders stop until the next launch/resync.
